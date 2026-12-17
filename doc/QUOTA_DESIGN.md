@@ -1,61 +1,61 @@
-# luci-app-timecontrol 每日时长配额功能设计文档
+# luci-app-timecontrol Daily Time Quota Feature Design Document
 
-> 版本: 1.0.1  
-> 日期: 2026-01-18  
-> 基于: sirpdboy/luci-app-timecontrol v3.2.1  
-> 审查: Oracle 交叉审查通过
+> Version: 1.0.1
+> Date: 2026-01-18
+> Based on: sirpdboy/luci-app-timecontrol v3.2.1
+> Review: Passed Oracle cross-review
 
-## 1. 需求概述
+## 1. Requirements Overview
 
-在现有时间段控制基础上，新增**每日总时长限制**功能：
-- 设备每天可上网 X 分钟，用完即断
-- 与时间段控制可同时启用
-- 跨天自动重置配额
+On top of the existing time period control, add a **daily total time limit** feature:
+- Each device can access the internet for X minutes per day; access is cut off once used up
+- Can be enabled at the same time as time period control
+- Quota automatically resets across days
 
-## 2. 核心决策表
+## 2. Core Decision Table
 
-| block_period | quota_enabled | quota_exhausted | is_online | should_block | should_count | 说明 |
+| block_period | quota_enabled | quota_exhausted | is_online | should_block | should_count | Description |
 |---:|---:|---:|---:|---:|---:|:---|
-| 0 | 0 | - | 0 | 0 | 0 | 非禁网时段；未启用配额；离线，不计时 |
-| 0 | 0 | - | 1 | 0 | 0 | 非禁网时段；未启用配额；在线但不计时（无配额） |
-| 0 | 1 | 0 | 0 | 0 | 0 | 非禁网时段；配额未耗尽；离线，不计时 |
-| 0 | 1 | 0 | 1 | 0 | 1 | 非禁网时段；配额未耗尽；在线，允许并计时 |
-| 0 | 1 | 1 | - | 1 | 0 | 非禁网时段；配额已耗尽；阻断，不计时 |
-| 1 | - | - | - | 1 | 0 | 禁网时段优先阻断；不计时 |
+| 0 | 0 | - | 0 | 0 | 0 | Outside block period; quota disabled; offline, not counted |
+| 0 | 0 | - | 1 | 0 | 0 | Outside block period; quota disabled; online but not counted (no quota) |
+| 0 | 1 | 0 | 0 | 0 | 0 | Outside block period; quota not exhausted; offline, not counted |
+| 0 | 1 | 0 | 1 | 0 | 1 | Outside block period; quota not exhausted; online, allowed and counted |
+| 0 | 1 | 1 | - | 1 | 0 | Outside block period; quota exhausted; blocked, not counted |
+| 1 | - | - | - | 1 | 0 | Block period takes priority; not counted |
 
-**关键规则**：
+**Key rules**:
 - `blocked_by_quota = quota_enabled && quota_exhausted`
 - `should_block = block_period || blocked_by_quota`
-- `should_count = quota_enabled && (!should_block) && is_online`  *(v1.0.1 修正：仅启用配额的设备才计时)*
-- 阻断时**不消耗配额**
+- `should_count = quota_enabled && (!should_block) && is_online`  *(v1.0.1 fix: only devices with quota enabled are counted)*
+- **Quota is not consumed** while blocked
 
-## 3. 配置扩展
+## 3. Configuration Extension
 
-### 3.1 UCI 配置 (`/etc/config/timecontrol`)
+### 3.1 UCI Configuration (`/etc/config/timecontrol`)
 
 ```uci
 config timecontrol
     option enabled '1'
     option list_type 'blacklist'
     option chain 'input'
-    option quota_reset_hour '0'     # 配额重置时间（0-23点）
+    option quota_reset_hour '0'     # Quota reset hour (0-23)
 
 config device
-    option uid 'dev_abc123'         # 唯一标识（自动生成）
+    option uid 'dev_abc123'         # Unique identifier (auto-generated)
     option enable '1'
     option mac '192.168.10.100'
     option timestart '21:00'
     option timeend '07:00'
     option week '0'
-    option quota_enabled '0'        # 是否启用时长限制
-    option quota_minutes '120'      # 每日可用分钟数
+    option quota_enabled '0'        # Whether the time limit is enabled
+    option quota_minutes '120'      # Available minutes per day
 ```
 
-### 3.2 配额状态文件
+### 3.2 Quota State Files
 
-**运行态**：`/tmp/timecontrol_quota.json`（每分钟更新）
+**Runtime state**: `/tmp/timecontrol_quota.json` (updated every minute)
 
-**持久化**：`/etc/timecontrol_quota.json`（低频写入）
+**Persistent state**: `/etc/timecontrol_quota.json` (written infrequently)
 
 ```json
 {
@@ -72,13 +72,13 @@ config device
 }
 ```
 
-**落盘时机**：
-- 每 10 分钟同步到 `/etc`
-- 配额耗尽时
-- 服务停止时
-- 日期重置时
+**When state is written to disk**:
+- Synchronized to `/etc` every 10 minutes
+- When quota is exhausted
+- When the service stops
+- When the date resets
 
-## 4. 主循环伪代码
+## 4. Main Loop Pseudocode
 
 ```pseudo
 init:
@@ -90,7 +90,7 @@ init:
 loop every 60 seconds:
   now = epoch()
 
-  # 检查配额重置
+  # Check for quota reset
   if now >= next_reset:
     for each device uid:
       quota_state[uid].used_seconds = 0
@@ -99,7 +99,7 @@ loop every 60 seconds:
     atomic_write(quota_state)
     next_reset = calculate_next_reset(reset_hour)
 
-  # 遍历设备
+  # Iterate over devices
   for each device in config:
     uid = device.uid
     target = device.target
@@ -116,13 +116,13 @@ loop every 60 seconds:
     should_block = block_period || blocked_by_quota
     should_count = (!should_block) && is_online
 
-    # 执行阻断/放行（单点决策）
+    # Apply block/unblock (single-point decision)
     if should_block:
       apply_block(uid, target)
     else:
       remove_block(uid, target)
 
-    # 计时逻辑
+    # Timing logic
     if should_count:
       update_quota_usage(uid, now)
     else:
@@ -132,22 +132,22 @@ loop every 60 seconds:
   sleep(60)
 ```
 
-## 5. 在线判定
+## 5. Online Detection
 
-使用 `ip neigh show` 获取邻居状态：
+Use `ip neigh show` to obtain neighbor state:
 
 ```bash
 is_device_online() {
     local target="$1"
     case "$target" in
-        # IPv4/IPv6: 直接查邻居状态
+        # IPv4/IPv6: query neighbor state directly
         *.*.*|*:*)
             local state=$(ip neigh show "$target" 2>/dev/null | awk '{print $NF}')
             case "$state" in
                 REACHABLE|STALE|DELAY|PROBE) return 0 ;;
             esac
             ;;
-        # MAC: 从 ARP 反查 IP
+        # MAC: look up IP from ARP
         *:*:*)
             local ip=$(grep -i "$target" /proc/net/arp | awk '{print $1}' | head -1)
             [ -n "$ip" ] && is_device_online "$ip" && return 0
@@ -157,7 +157,7 @@ is_device_online() {
 }
 ```
 
-## 6. 计时逻辑
+## 6. Timing Logic
 
 ```bash
 update_quota_usage() {
@@ -167,14 +167,14 @@ update_quota_usage() {
     local was_online=$(quota_get "$uid" "online")
     local last_check=$(quota_get "$uid" "last_check")
     
-    # 刚从 offline 转 online，重置计时起点
+    # Just transitioned from offline to online; reset the timing start point
     if [ "$was_online" != "1" ]; then
         quota_set "$uid" "last_check" "$now"
         quota_set "$uid" "online" "1"
         return
     fi
     
-    # 持续 online，累加（上限 120 秒防跳变）
+    # Continuously online; accumulate time (capped at 120 seconds to prevent jumps)
     local delta=$((now - last_check))
     [ $delta -gt 120 ] && delta=120
     [ $delta -lt 0 ] && delta=0
@@ -185,10 +185,10 @@ update_quota_usage() {
 }
 ```
 
-## 7. 原子写入与并发
+## 7. Atomic Writes and Concurrency
 
 ```bash
-# 文件锁
+# File lock
 quota_lock() {
     exec 200>/var/lock/timecontrol_quota.lock
     flock -x 200
@@ -198,7 +198,7 @@ quota_unlock() {
     flock -u 200
 }
 
-# 原子写入（同目录 mktemp + mv）
+# Atomic write (mktemp in the same directory + mv)
 quota_write() {
     local content="$1"
     local target="$2"
@@ -209,189 +209,189 @@ quota_write() {
 }
 ```
 
-### 7.1 写入优化：仅状态变更时写入
+### 7.1 Write Optimization: Write Only When State Changes
 
-为减少 flash 写放大，采用**脏标记 + 变更检测**策略：
+To reduce flash write amplification, a **dirty flag + change detection** strategy is used:
 
 ```bash
-QUOTA_DIRTY=0           # 脏标记
-QUOTA_LAST_HASH=""      # 上次内容哈希
+QUOTA_DIRTY=0           # Dirty flag
+QUOTA_LAST_HASH=""      # Hash of previous content
 
-# 标记状态已变更
+# Mark state as changed
 quota_mark_dirty() {
     QUOTA_DIRTY=1
 }
 
-# 检查是否需要写入
+# Check whether a write is needed
 quota_should_write() {
     [ "$QUOTA_DIRTY" -eq 1 ] && return 0
     return 1
 }
 
-# 条件写入（仅当状态变更时）
+# Conditional write (only when state changes)
 quota_write_if_changed() {
     local target="$1"
     
-    # 未变更则跳过
+    # Skip if unchanged
     quota_should_write || return 0
     
     local content
     content=$(quota_serialize)
     
-    # 内容哈希比对（双重保险）
+    # Content hash comparison (double safety)
     local new_hash
     new_hash=$(echo "$content" | md5sum | cut -d' ' -f1)
     [ "$new_hash" = "$QUOTA_LAST_HASH" ] && return 0
     
-    # 执行写入
+    # Perform the write
     quota_write "$content" "$target"
     QUOTA_LAST_HASH="$new_hash"
     QUOTA_DIRTY=0
 }
 ```
 
-**触发 `quota_mark_dirty()` 的时机**：
-- `used_seconds` 累加时
-- 设备 `online` 状态变化时
-- 配额重置时
-- 设备首次添加时
+**When `quota_mark_dirty()` is triggered**:
+- When `used_seconds` is accumulated
+- When the device `online` state changes
+- When the quota is reset
+- When a device is added for the first time
 
-**写入策略**：
+**Write Strategy**:
 
-| 目标文件 | 写入条件 |
-|---------|---------|
-| `/tmp/timecontrol_quota.json` | `QUOTA_DIRTY=1` 时每轮写入 |
-| `/etc/timecontrol_quota.json` | `QUOTA_DIRTY=1` **且** (每 10 分钟 / 配额耗尽 / 服务停止 / 日期重置) |
+| Target File | Write Condition |
+|-------------|-----------------|
+| `/tmp/timecontrol_quota.json` | Every loop when `QUOTA_DIRTY=1` |
+| `/etc/timecontrol_quota.json` | `QUOTA_DIRTY=1` **and** (every 10 minutes / quota exhausted / service stopped / date reset) |
 
-**预期效果**：
-- 设备全部离线时：无任何写入
-- 设备在线但配额未变（如仅检测状态）：无写入
-- 正常使用：`/tmp` 每分钟最多 1 次，`/etc` 每 10 分钟最多 1 次
+**Expected Results**:
+- When all devices are offline: no writes
+- When a device is online but quota has not changed (e.g., status checks only): no writes
+- Normal use: `/tmp` at most once per minute, `/etc` at most once every 10 minutes
 
-## 8. 文件变更清单
+## 8. List of File Changes
 
-| 文件 | 变更类型 | 说明 |
-|------|---------|------|
-| `/etc/config/timecontrol` | 修改 | 新增 quota_reset_hour |
-| `/usr/share/timecontrol/quota.sh` | **新增** | 配额核心函数库 |
-| `/usr/bin/timecontrolctrl` | 修改 | 集成配额逻辑，修复 idlist bug |
-| `/usr/bin/timecontrol-quota` | **新增** | CLI 工具（status/reset/add） |
-| `/usr/libexec/timecontrol-status` | **新增** | RPC 批量状态接口 |
-| `htdocs/.../timecontrol/basic.js` | 修改 | 配额 UI 元素 |
-| `po/zh_Hans/timecontrol.po` | 修改 | 新增翻译 |
+| File | Change Type | Description |
+|------|-------------|-------------|
+| `/etc/config/timecontrol` | Modified | Added quota_reset_hour |
+| `/usr/share/timecontrol/quota.sh` | **Added** | Core quota function library |
+| `/usr/bin/timecontrolctrl` | Modified | Integrated quota logic, fixed idlist bug |
+| `/usr/bin/timecontrol-quota` | **Added** | CLI tool (status/reset/add) |
+| `/usr/libexec/timecontrol-status` | **Added** | RPC batch status interface |
+| `htdocs/.../timecontrol/basic.js` | Modified | Quota UI elements |
+| `po/zh_Hans/timecontrol.po` | Modified | Added translations |
 
-## 9. LuCI 界面扩展
+## 9. LuCI Interface Extension
 
-### 全局配置
-- **配额重置时间** (ListValue): 0-23 点
+### Global Configuration
+- **Quota Reset Hour** (ListValue): 0-23
 
-### 设备规则表格新增列
-- **启用时长限制** (Flag)
-- **每日配额** (Value, 分钟)
-- **剩余时长** (DummyValue, 只读，通过 RPC 获取)
+### New Columns in the Device Rules Table
+- **Enable Quota** (Flag)
+- **Daily Quota** (Value, minutes)
+- **Remaining** (DummyValue, read-only, retrieved via RPC)
 
-### 限制
-- 配额功能仅支持单 IP/单 MAC
-- 对 range/CIDR 禁用配额选项（UI 灰化）
+### Limitations
+- Quota feature supports only a single IP or a single MAC
+- Disable quota options for range/CIDR addresses (grayed out in UI)
 
-## 10. 现有代码修复
+## 10. Existing Code Fixes
 
-### 10.1 设备索引解析 Bug
+### 10.1 Device Index Parsing Bug
 
 ```bash
-# 修复前（只能取单位数）
+# Before the fix (could only extract single-digit indices)
 idlist=$(... | grep -o '[0-9]')
 
-# 修复后
+# After the fix
 idlist=$(uci show $NAME | grep "enable='1'" | grep "device" | \
          grep -oE '\[([0-9]+)\]' | grep -oE '[0-9]+')
 ```
 
-### 10.2 配置热更新
+### 10.2 Configuration Hot Reload
 
-每轮循环重新读取 UCI 设备列表，而非仅启动时读取一次。
+Re-read the UCI device list on every loop iteration instead of only once at startup.
 
-## 11. 实施步骤
+## 11. Implementation Steps
 
-1. **Phase 1**: 创建 `quota.sh` 核心库，实现锁、读写、计算函数
-2. **Phase 2**: 修改 `timecontrolctrl`，集成配额检查逻辑
-3. **Phase 3**: 创建 `timecontrol-quota` CLI 工具
-4. **Phase 4**: 扩展 LuCI 界面
-5. **Phase 5**: 测试与验收
-
----
-
-*Reviewed by Oracle*
+1. **Phase 1**: Create the `quota.sh` core library with locking, read/write, and calculation functions
+2. **Phase 2**: Modify `timecontrolctrl` to integrate quota check logic
+3. **Phase 3**: Create the `timecontrol-quota` CLI tool
+4. **Phase 4**: Extend the LuCI interface
+5. **Phase 5**: Testing and acceptance
 
 ---
 
-## 附录 A：Oracle 审查意见与补充约束
+*This document was reviewed by Oracle*
 
-### A.1 技术边界条件
+---
 
-1. **MAC/IPv6 在线判定分支冲突**
-   - 问题：`case` 中 `*:*` 会同时匹配 IPv6 和 MAC
-   - 约束：实现时必须优先判断 MAC（6 组 hex 格式），或明确限制"v1.0 仅支持 IPv4 + MAC，IPv6 后续版本支持"
+## Appendix A: Oracle Review Comments and Additional Constraints
 
-2. **range/CIDR 后端强制校验**
-   - 约束：后端必须拒绝/忽略 CIDR 的 `quota_enabled`/`quota_minutes`，不能仅靠 UI 灰化
-   - 实现：`quota.sh` 中检测目标格式，若为 range/CIDR 则跳过计时
+### A.1 Technical Boundary Conditions
 
-3. **设备删除后的状态清理（GC 策略）**
-   - 约束：每次写 `/etc` 时，prune 不存在的 uid
-   - 实现：对比 UCI 设备列表与 JSON devices，移除孤儿项
+1. **MAC/IPv6 online detection branch conflict**
+   - Issue: In the `case` statement, `*:*` matches both IPv6 and MAC addresses
+   - Constraint: The implementation must check MAC first (6 groups of hex), or explicitly limit it to "v1.0 supports only IPv4 + MAC; IPv6 will be supported in a later version"
 
-4. **reset_hour 与时间跳变**
-   - 约束：启动时若文件中 `next_reset_epoch` 与计算值偏差 >24h，以重新计算为准
-   - 避免 NTP 校时/重启后卡在错误 reset 点
+2. **Backend enforcement for range/CIDR**
+   - Constraint: The backend must reject/ignore `quota_enabled`/`quota_minutes` for CIDR, not rely only on UI graying out
+   - Implementation: Check the target format in `quota.sh`; skip timing for range/CIDR
 
-5. **start == end 语义**
-   - 现有习惯：`start == end` 代表全天命中（24 小时禁网）
-   - 约束：UI 文案需明示，避免用户误解为"0 分钟/无效"
+3. **State cleanup after device deletion (GC strategy)**
+   - Constraint: Prune non-existent uids every time `/etc` is written
+   - Implementation: Compare the UCI device list with JSON devices and remove orphan entries
 
-6. **服务停止时 flush**
-   - 约束：init.d stop / trap EXIT 必须显式调用 `quota_write_if_changed`
-   - 避免 kill/重启丢失最后一段使用量
+4. **reset_hour and time jumps**
+   - Constraint: At startup, if `next_reset_epoch` in the file deviates from the calculated value by >24h, use the recalculated value
+   - Avoid getting stuck at the wrong reset point after NTP adjustment/reboot
 
-7. **锁的全局一致性**
-   - 约束：所有读写入口（主循环、RPC、CLI）必须走同一把 flock 锁
+5. **start == end semantics**
+   - Existing convention: `start == end` means all day is matched (24-hour blocking)
+   - Constraint: UI wording must make this explicit so users do not mistake it for "0 minutes/invalid"
 
-### A.2 UI/UX 约束
+6. **Flush on service stop**
+   - Constraint: init.d stop / trap EXIT must explicitly call `quota_write_if_changed`
+   - Avoid losing the final usage increment on kill/restart
 
-1. **表格列优化**
-   - 问题：新增 3 列后共 9 列，移动端必然溢出
-   - 方案：
-     - 表格仅显示：`启用时长限制`(Flag) + `剩余时长`(DummyValue)
-     - `每日配额(分钟)` 设为 `modalonly`（编辑弹窗内修改）
-   - 列顺序：Enabled → Comment → IP/MAC → Week+Time → 启用时长限制 → 剩余时长
+7. **Global lock consistency**
+   - Constraint: All read/write entry points (main loop, RPC, CLI) must use the same flock lock
 
-2. **时间段与配额关系说明**
-   - 约束：在全局配置区或表格标题下加一句说明
-   - 文案建议："禁网时段优先阻断；阻断时不消耗配额；仅在允许上网且在线时扣减配额"
+### A.2 UI/UX Constraints
 
-3. **剩余时长显示**
-   - 刷新频率：30-60 秒，与主循环一致
-   - 格式：`1h 20m` 或中文 `1小时20分`
-   - 特殊状态：
-     - `< 5 min`：显示"即将耗尽"
-     - `= 0`：显示"已耗尽（已阻断）"并标红
+1. **Table column optimization**
+   - Issue: Adding 3 columns results in 9 columns total, which will surely overflow on mobile
+   - Solution:
+     - Table displays only: `Enable Quota` (Flag) + `Remaining` (DummyValue)
+     - Set `Daily Quota (minutes)` to `modalonly` (edited inside the modal dialog)
+   - Column order: Enabled → Comment → IP/MAC → Week+Time → Enable Quota → Remaining
 
-4. **配额耗尽反馈**
-   - 增加状态标签 DummyValue（如"Quota exhausted"）
-   - 保存时校验：启用配额但分钟数为 0 时报错
+2. **Explanation of the relationship between time periods and quota**
+   - Constraint: Add a sentence in the global configuration area or below the table title
+   - Suggested wording: "Block periods take priority; quota is not consumed while blocked; quota is deducted only when internet access is allowed and the device is online"
+
+3. **Remaining time display**
+   - Refresh rate: 30-60 seconds, consistent with the main loop
+   - Format: `1h 20m` (or a localized form such as `1h 20m`)
+   - Special states:
+     - `< 5 min`: display "About to run out"
+     - `= 0`: display "Exhausted (blocked)" in red
+
+4. **Quota exhausted feedback**
+   - Add a status label DummyValue (e.g., "Quota exhausted")
+   - Validate on save: report an error if quota is enabled but minutes is 0
 
 5. **Accessibility**
-   - 灰化不能仅靠颜色，必须同时设 disabled + 说明文案（"CIDR/范围地址不支持配额"）
-   - 状态显示：文字优先、颜色辅助（避免色盲问题）
+   - Graying out must not rely only on color; also set disabled + explanatory text ("Quota is not supported for CIDR/range addresses")
+   - Status display: text first, color as an aid (avoid color-blindness issues)
 
-6. **全局配置增强**
-   - 在"配额重置时间"旁显示"下次重置时间"（只读 DummyValue）
-   - 用户更容易验证配置生效
+6. **Global configuration enhancements**
+   - Show "Next Reset Time" (read-only DummyValue) next to "Quota Reset Hour"
+   - Makes it easier for users to verify that the configuration takes effect
 
-7. **批量重置按钮**
-   - 提供"重置全部配额"按钮
-   - 二次确认 + 范围选择（全部 vs 仅启用配额的设备）
-   - 提示："仅影响配额计数，不改变时间段规则"
+7. **Batch reset button**
+   - Provide a "Reset All Quotas" button
+   - Confirmation step + scope selection (all vs. only devices with quota enabled)
+   - Hint: "Only affects quota counters, does not change time period rules"
 
-8. **IP/MAC 输入即时校验**
-   - 检测到 CIDR/range 时立即提示"配额将不可用"
+8. **Immediate validation of IP/MAC input**
+   - When CIDR/range is detected, immediately show "Quota will not be available"

@@ -3,115 +3,115 @@
 [![GitHub release](https://img.shields.io/github/v/release/TimouL/luci-app-timecontrol)](https://github.com/TimouL/luci-app-timecontrol/releases)
 [![GitHub license](https://img.shields.io/github/license/TimouL/luci-app-timecontrol)](https://github.com/TimouL/luci-app-timecontrol/blob/main/LICENSE)
 
-OpenWrt 上网时间控制插件 - 基于 NFT (nftables) 的设备上网时间管理工具。
+OpenWrt internet time control plugin - a tool for managing device internet access time based on NFT (nftables).
 
-> 本项目 fork 自 [sirpdboy/luci-app-timecontrol](https://github.com/sirpdboy/luci-app-timecontrol)，在原版基础上增加了每日配额管控等新功能。
+> This project is forked from [sirpdboy/luci-app-timecontrol](https://github.com/sirpdboy/luci-app-timecontrol), adding daily quota management and other new features on top of the original version.
 
-## 功能特性
+## Features
 
-### 原版功能
-- 基于 NFT (nftables) 的上网时间控制
-- 按时间段阻断设备上网
-- 按星期设置控制规则
-- 实时日志显示
-- 强力管控 + 即时断开
+### Original Features
+- Internet time control based on NFT (nftables)
+- Block device internet access by time period
+- Configure control rules by day of the week
+- Real-time log display
+- Strong control + immediate disconnection
 
-### Fork 新增功能 (v4.x)
+### New Features in Fork (v4.x)
 
-#### 每日上网配额
-- 为每个设备设置每日上网时长限制（分钟）
-- 实时显示剩余时长
-- 配额用尽自动阻断
-- 每日零点自动重置
+#### Daily Internet Quota
+- Set a daily internet time limit (in minutes) for each device
+- Display remaining time in real time
+- Automatically block when the quota is exhausted
+- Automatically reset at midnight every day
 
-#### 移动端优化 (v4.0.3+)
-- 紧凑两行卡片布局
-- 弹窗编辑全部字段
-- 快捷星期选择（每天/工作日/周末）
-- 一键删除规则
+#### Mobile Optimization (v4.0.3+)
+- Compact two-row card layout
+- Edit all fields in a modal dialog
+- Quick weekday selection (Everyday / Workday / Weekend)
+- One-click rule deletion
 
-#### 其他改进
-- 阻断状态实时显示
-- 配额状态后端同步
-- 多项 Bug 修复
+#### Other Improvements
+- Real-time display of blocking status
+- Backend synchronization of quota status
+- Multiple bug fixes
 
-## 安装方法
+## Installation
 
-### 方法一：通过 opkg 源安装（推荐）
+### Method 1: Install via opkg Repository (Recommended)
 
 ```bash
-# 1. 添加公钥（仅首次需要）
+# 1. Add the public key (only needed the first time)
 wget -O /tmp/timecontrol.pub https://timoul.github.io/luci-app-timecontrol/key-build.pub
 opkg-key add /tmp/timecontrol.pub
 
-# 2. 添加软件源
+# 2. Add the software repository
 echo "src/gz timecontrol https://timoul.github.io/luci-app-timecontrol" >> /etc/opkg/customfeeds.conf
 
-# 3. 更新并安装
+# 3. Update and install
 opkg update
 opkg install luci-app-timecontrol luci-i18n-timecontrol-zh-cn
 ```
 
-### 方法二：手动下载安装
+### Method 2: Manual Download and Install
 
-从 [Releases](https://github.com/TimouL/luci-app-timecontrol/releases) 页面下载最新 ipk 文件，然后：
+Download the latest ipk file from the [Releases](https://github.com/TimouL/luci-app-timecontrol/releases) page, then:
 
 ```bash
 opkg install luci-app-timecontrol_*.ipk
 opkg install luci-i18n-timecontrol-zh-cn_*.ipk
 ```
 
-### 方法三：编译安装
+### Method 3: Build and Install
 
 ```bash
-# 添加 feeds
+# Add feeds
 echo "src-git timecontrol https://github.com/TimouL/luci-app-timecontrol" >> feeds.conf.default
 
-# 更新并安装
+# Update and install
 ./scripts/feeds update timecontrol
 ./scripts/feeds install luci-app-timecontrol
 
-# 编译
+# Build
 make menuconfig  # LuCI -> Applications -> luci-app-timecontrol
 make package/luci-app-timecontrol/compile V=s
 ```
 
-## 更新方法
+## Updating
 
-如果已通过 opkg 源安装：
+If installed via the opkg repository:
 
 ```bash
 opkg update
 opkg upgrade luci-app-timecontrol luci-i18n-timecontrol-zh-cn
 ```
 
-## 界面截图
+## Screenshots
 
-### 桌面端
-![桌面端界面](./doc/timecontrol1.png)
+### Desktop
+![Desktop interface](./doc/timecontrol1.png)
 
-### 移动端（v4.0.3+）
-![移动端卡片视图](./doc/timecontrol2.png)
+### Mobile (v4.0.3+)
+![Mobile card view](./doc/timecontrol2.png)
 
-## 系统要求
+## System Requirements
 
-- OpenWrt 24.10+ (使用 nftables)
-- 依赖：`bc`, `nftables`, `bash`, `conntrack`, `flock`
+- OpenWrt 24.10+ (using nftables)
+- Dependencies: `bc`, `nftables`, `bash`, `conntrack`, `flock`
 
-## 版本历史
+## Version History
 
-| 版本 | 更新内容 |
-|------|----------|
-| v4.0.3 | 移动端卡片布局优化 + 弹窗编辑 |
-| v4.0.2 | 修复多项前端显示和配置保存问题 |
-| v4.0.1 | 阻断统计改为读取后端实际状态 |
-| v4.0.0 | 新增每日配额功能 |
+| Version | Changes |
+|---------|---------|
+| v4.0.3 | Mobile card layout optimization + modal editing |
+| v4.0.2 | Fixed multiple frontend display and configuration saving issues |
+| v4.0.1 | Blocking statistics now read actual backend state |
+| v4.0.0 | Added daily quota feature |
 
-## 致谢
+## Credits
 
-- 原作者：[sirpdboy](https://github.com/sirpdboy)
-- 原项目：[sirpdboy/luci-app-timecontrol](https://github.com/sirpdboy/luci-app-timecontrol)
+- Original author: [sirpdboy](https://github.com/sirpdboy)
+- Original project: [sirpdboy/luci-app-timecontrol](https://github.com/sirpdboy/luci-app-timecontrol)
 
-## 许可证
+## License
 
 Apache-2.0 License

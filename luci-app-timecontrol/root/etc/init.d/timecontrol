@@ -23,7 +23,7 @@ _timecontrol_start() {
             timecontrol start
             start_instance
          else
-            echo "INFO: 没有启用的设备规则"
+            echo "INFO: No enabled device rules"
             stop_service
          fi
 }

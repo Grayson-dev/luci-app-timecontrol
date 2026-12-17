@@ -10,21 +10,21 @@
 return view.extend({
 	render: function () {
 		var css = `
-			/* 日志框文本区域 */
+			/* Log text area */
 			#log_textarea pre {
-				padding: 10px; /* 内边距 */
-				border-bottom: 1px solid #ddd; /* 边框颜色 */
+				padding: 10px; /* Inner padding */
+				border-bottom: 1px solid #ddd; /* Border color */
 				font-size: small;
-				line-height: 1.3; /* 行高 */
+				line-height: 1.3; /* Line height */
 				white-space: pre-wrap;
 				word-wrap: break-word;
 				overflow-y: auto;
 			}
-			/* 5s 自动刷新文字 */
+			/* 5s auto-refresh text */
 			.cbi-section small {
 				margin-left: 1rem;
 				font-size: small; 
-				color: #666; /* 深灰色文字 */
+				color: #666; /* Dark gray text */
 			}
 		`;
 
@@ -52,7 +52,7 @@ return view.extend({
 							button.textContent = _('Logs cleared successfully!');
 							button.disabled = false;
 							button.textContent = _('Clear Logs');
-							// 立即刷新日志显示框
+							// Immediately refresh the log display box
 							var log = E('pre', { 'wrap': 'pre' }, [_('Log is clean.')]);
 							dom.content(log_textarea, log);
 							lastLogContent = '';

@@ -1,20 +1,20 @@
 #!/bin/sh
-# timecontrol-quota - 配额管理 CLI 工具
+# timecontrol-quota - Quota management CLI tool
 # Copyright 2026
-# 版本: 1.1.0
+# Version: 1.1.0
 
 . /usr/share/timecontrol/quota.sh
 
 NAME="timecontrol"
 
-# UCI 辅助函数
+# UCI helper functions
 config_t_get() {
     local index=${3:-0}
     local ret=$(uci -q get "${NAME}.@${1}[${index}].${2}")
     echo "${ret:-${4}}"
 }
 
-# 格式化时间显示
+# Format time display
 format_duration() {
     local minutes=$(_to_int "$1" 0)
     local hours=$((minutes / 60))
@@ -26,8 +26,8 @@ format_duration() {
     fi
 }
 
-# 获取所有启用配额的设备列表
-# 输出: uid|target|quota_minutes 每行一个
+# Get the list of all devices with quota enabled
+# Output: uid|target|quota_minutes, one per line
 get_quota_devices() {
     local idx=0
     while true; do
@@ -47,9 +47,9 @@ get_quota_devices() {
     done
 }
 
-# 获取单个设备配置
-# 参数: uid
-# 输出: target|quota_minutes|enable
+# Get configuration for a single device
+# Parameter: uid
+# Output: target|quota_minutes|enable
 get_device_config() {
     local target_uid="$1"
     local idx=0
@@ -71,7 +71,7 @@ get_device_config() {
     return 1
 }
 
-# status 命令
+# status command
 cmd_status() {
     local filter_uid="$1"
     
@@ -83,7 +83,7 @@ cmd_status() {
     printf "%s\n" "------------------------------------------------------------------------------"
     
     if [ -n "$filter_uid" ] && [ "$filter_uid" != "all" ]; then
-        # 单个设备
+        # Single device
         local config=$(get_device_config "$filter_uid")
         if [ -z "$config" ]; then
             echo "Error: Device $filter_uid not found"
@@ -124,7 +124,7 @@ cmd_status() {
             "$(format_duration $remaining)" \
             "$status"
     else
-        # 所有设备
+        # All devices
         get_quota_devices | while IFS='|' read -r uid target quota_minutes enable; do
             [ -z "$uid" ] && continue
             
@@ -155,15 +155,15 @@ cmd_status() {
     quota_unlock
 }
 
-# status-json 命令
-# 注意：jshn 是单上下文，必须先读取配额数据再构建输出 JSON
+# status-json command
+# Note: jshn uses a single context, so quota data must be read before building the output JSON
 cmd_status_json() {
     local filter_uid="$1"
     
     quota_lock
     quota_load
     
-    # 第一阶段：从配额状态读取所有数据到变量
+    # Phase 1: Read all data from quota state into variables
     local next_reset=$(_to_int "$(quota_get_global "next_reset_epoch")" 0)
     local next_reset_str=""
     if [ "$next_reset" -gt 0 ]; then
@@ -171,11 +171,11 @@ cmd_status_json() {
         [ -z "$next_reset_str" ] && next_reset_str=$(date -r "$next_reset" "+%Y-%m-%d %H:%M:%S" 2>/dev/null)
     fi
     
-    # 收集设备数据（格式：uid|target|quota_minutes|used_seconds|online）
+    # Collect device data (format: uid|target|quota_minutes|used_seconds|online)
     local collected_data=""
     
     if [ -n "$filter_uid" ] && [ "$filter_uid" != "all" ]; then
-        # 单个设备
+        # Single device
         local config=$(get_device_config "$filter_uid")
         if [ -n "$config" ]; then
             local target=$(echo "$config" | cut -d'|' -f1)
@@ -189,7 +189,7 @@ cmd_status_json() {
             fi
         fi
     else
-        # 所有设备
+        # All devices
         local devices_data=$(get_quota_devices)
         local IFS_OLD="$IFS"
         IFS="
@@ -216,7 +216,7 @@ $uid|$target|$quota_minutes|$used_seconds|$online"
         IFS="$IFS_OLD"
     fi
     
-    # 第二阶段：构建输出 JSON（此时不再调用 quota_get）
+    # Phase 2: Build the output JSON (no more quota_get calls from here on)
     json_init
     json_add_string "next_reset" "$next_reset_str"
     json_add_int "next_reset_epoch" "$next_reset"
@@ -260,8 +260,8 @@ $uid|$target|$quota_minutes|$used_seconds|$online"
     quota_unlock
 }
 
-# 重置单个设备配额
-# 参数: uid
+# Reset quota for a single device
+# Parameter: uid
 reset_device() {
     local uid="$1"
     local now=$(date +%s)
@@ -271,7 +271,7 @@ reset_device() {
     quota_set "$uid" "online" 0
 }
 
-# reset 命令
+# reset command
 cmd_reset() {
     local filter_uid="$1"
     
@@ -284,11 +284,11 @@ cmd_reset() {
     quota_load
     
     if [ "$filter_uid" = "all" ]; then
-        # 重置所有设备
+        # Reset all devices
         quota_reset_all
         echo "All device quotas have been reset"
     else
-        # 重置单个设备
+        # Reset a single device
         local config=$(get_device_config "$filter_uid")
         if [ -z "$config" ]; then
             echo "Error: Device $filter_uid not found"
@@ -305,7 +305,7 @@ cmd_reset() {
     quota_unlock
 }
 
-# add 命令
+# add command
 cmd_add() {
     local uid="$1"
     local add_minutes="$2"
@@ -315,7 +315,7 @@ cmd_add() {
         return 1
     fi
     
-    # 验证 add_minutes 是数字
+    # Validate that add_minutes is numeric
     if ! echo "$add_minutes" | grep -qE '^[0-9]+$'; then
         echo "Error: minutes must be a positive integer"
         return 1
@@ -324,7 +324,7 @@ cmd_add() {
     quota_lock
     quota_load
     
-    # 获取设备配置
+    # Get device configuration
     local config=$(get_device_config "$uid")
     if [ -z "$config" ]; then
         echo "Error: Device $uid not found"
@@ -341,7 +341,7 @@ cmd_add() {
         return 1
     fi
     
-    # 获取当前已使用时间并减少
+    # Get current used time and reduce it
     local used_seconds=$(_to_int "$(quota_get "$uid" "used_seconds")" 0)
     local add_seconds=$((add_minutes * 60))
     local new_used=$((used_seconds - add_seconds))
@@ -349,7 +349,7 @@ cmd_add() {
     
     quota_set "$uid" "used_seconds" "$new_used"
     
-    # 计算新的剩余时间
+    # Calculate the new remaining time
     local quota_minutes_int=$(_to_int "$quota_minutes" 0)
     local remaining_seconds=$((quota_minutes_int * 60 - new_used))
     [ "$remaining_seconds" -lt 0 ] && remaining_seconds=0
@@ -362,7 +362,7 @@ cmd_add() {
     echo "Added ${add_minutes} minutes to ${uid}. New remaining: $(format_duration $remaining_minutes)"
 }
 
-# info 命令
+# info command
 cmd_info() {
     quota_lock
     quota_load
@@ -390,7 +390,7 @@ cmd_info() {
         time_until=""
     fi
     
-    # 统计设备
+    # Count devices
     local total=0
     local exhausted=0
     
@@ -404,11 +404,11 @@ cmd_info() {
             exhausted=$((exhausted + 1))
         fi
         
-        # 在子 shell 中输出临时结果
+        # Output temporary results from the subshell
         echo "$total|$exhausted"
     done > /tmp/.quota_info_tmp 2>/dev/null
     
-    # 读取统计结果
+    # Read the statistical results
     if [ -f /tmp/.quota_info_tmp ]; then
         local stats=$(tail -1 /tmp/.quota_info_tmp 2>/dev/null)
         total=$(echo "$stats" | cut -d'|' -f1)
@@ -425,7 +425,7 @@ cmd_info() {
     quota_unlock
 }
 
-# help 命令
+# help command
 cmd_help() {
     echo "Usage: timecontrol-quota <command> [args]"
     echo ""
@@ -438,7 +438,7 @@ cmd_help() {
     echo "  help                 Show this help"
 }
 
-# 主入口
+# Main entry point
 case "$1" in
     status)      cmd_status "$2" ;;
     status-json) cmd_status_json "$2" ;;

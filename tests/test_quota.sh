@@ -1,17 +1,17 @@
 #!/bin/sh
-# luci-app-timecontrol 配额功能测试脚本
-# 用法: ./test_quota.sh
-# 纯 shell 实现，不依赖 jq
+# luci-app-timecontrol quota feature test script
+# Usage: ./test_quota.sh
+# Pure shell implementation, no jq dependency
 
 SCRIPT_DIR=$(dirname "$0")
 PROJECT_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
 
-# 测试计数
+# Test counters
 TESTS_RUN=0
 TESTS_PASSED=0
 TESTS_FAILED=0
 
-# 颜色输出
+# Color output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -35,8 +35,8 @@ run_test() {
 }
 
 # ============================================================================
-# 简化版 JSON 存储（使用 key=value 格式的临时文件）
-# 模拟 jshn.sh 接口
+# Simplified JSON storage (temporary file in key=value format)
+# Simulate the jshn.sh interface
 # ============================================================================
 
 _JSHN_DATA_FILE=""
@@ -49,7 +49,7 @@ json_init() {
 }
 
 json_load() {
-    # 简化：从 JSON 字符串解析（仅处理测试需要的结构）
+    # Simplified: parse from a JSON string (only handles structures needed by tests)
     local content="$1"
     echo "version=1" > "$_JSHN_DATA_FILE"
     echo "next_reset_epoch=0" >> "$_JSHN_DATA_FILE"
@@ -57,7 +57,7 @@ json_load() {
 }
 
 json_dump() {
-    # 输出简化的 JSON（足够测试用）
+    # Output simplified JSON (sufficient for tests)
     local result='{"version":1,"next_reset_epoch":0,"devices":{'
     local first=1
     local line
@@ -67,7 +67,7 @@ json_dump() {
             devices.*.*)
                 local uid=$(echo "$key" | cut -d. -f2)
                 local field=$(echo "$key" | cut -d. -f3)
-                # 简化输出
+                # Simplified output
                 ;;
         esac
     done < "$_JSHN_DATA_FILE"
@@ -81,7 +81,7 @@ json_select() {
     if [ "$key" = ".." ]; then
         case "$_JSHN_CURRENT_SECTION" in
             *.*)
-                # 去掉最后一段
+                # Remove the last segment
                 _JSHN_CURRENT_SECTION="${_JSHN_CURRENT_SECTION%.*}"
                 ;;
             *)
@@ -91,7 +91,7 @@ json_select() {
         return 0
     fi
     
-    # 构建新路径
+    # Build the new path
     local new_section
     if [ -z "$_JSHN_CURRENT_SECTION" ]; then
         new_section="$key"
@@ -99,19 +99,19 @@ json_select() {
         new_section="${_JSHN_CURRENT_SECTION}.$key"
     fi
     
-    # 检查是否存在此路径的任何键
+    # Check whether any key exists for this path
     if grep -q "^${new_section}" "$_JSHN_DATA_FILE" 2>/dev/null; then
         _JSHN_CURRENT_SECTION="$new_section"
         return 0
     fi
     
-    # 特殊处理：devices 总是存在
+    # Special case: devices always exists
     if [ "$new_section" = "devices" ]; then
         _JSHN_CURRENT_SECTION="$new_section"
         return 0
     fi
     
-    # 不存在则返回失败，但不改变当前 section
+    # Return failure if it does not exist, without changing the current section
     return 1
 }
 
@@ -136,7 +136,7 @@ json_get_keys() {
     local keys=""
     local prefix="${_JSHN_CURRENT_SECTION}."
     
-    # 获取当前 section 下的所有直接子键
+    # Get all direct child keys under the current section
     keys=$(grep "^${prefix}" "$_JSHN_DATA_FILE" 2>/dev/null | \
            sed "s|^${prefix}||" | \
            cut -d. -f1 | \
@@ -157,11 +157,11 @@ json_add_int() {
         full_key="${_JSHN_CURRENT_SECTION}.$key"
     fi
     
-    # 删除旧值
+    # Remove the old value
     grep -v "^${full_key}=" "$_JSHN_DATA_FILE" > "$_JSHN_DATA_FILE.tmp" 2>/dev/null
     mv "$_JSHN_DATA_FILE.tmp" "$_JSHN_DATA_FILE"
     
-    # 添加新值
+    # Add the new value
     echo "${full_key}=$val" >> "$_JSHN_DATA_FILE"
 }
 
@@ -179,7 +179,7 @@ json_add_object() {
         full_key="${_JSHN_CURRENT_SECTION}.$key"
     fi
     
-    # 添加一个占位符，表示这个对象存在
+    # Add a placeholder to indicate that this object exists
     echo "${full_key}.__exists=1" >> "$_JSHN_DATA_FILE"
 }
 
@@ -188,7 +188,7 @@ json_close_object() {
 }
 
 # ============================================================================
-# 测试环境设置
+# Test environment setup
 # ============================================================================
 
 setup() {
@@ -197,10 +197,10 @@ setup() {
     export QUOTA_PERSIST_FILE="/tmp/test_quota_persist_$$.json"
     export QUOTA_LOCK_FILE="/tmp/test_quota_$$.lock"
     
-    # 清理旧文件
+    # Clean up old files
     rm -f "$_JSHN_DATA_FILE" "$QUOTA_TMP_FILE" "$QUOTA_PERSIST_FILE" "$QUOTA_LOCK_FILE"
     
-    # 初始化数据文件
+    # Initialize the data file
     touch "$_JSHN_DATA_FILE"
 }
 
@@ -209,13 +209,13 @@ teardown() {
     rm -f "$QUOTA_TMP_FILE" "$QUOTA_PERSIST_FILE" "$QUOTA_LOCK_FILE"
 }
 
-# 加载 quota.sh（跳过 jshn.sh 引入）
+# Load quota.sh (skip sourcing jshn.sh)
 load_quota_lib() {
     eval "$(sed '/\. \/usr\/share\/libubox\/jshn.sh/d' "$PROJECT_ROOT/luci-app-timecontrol/root/usr/share/timecontrol/quota.sh")"
 }
 
 # ============================================================================
-# 测试用例
+# Test cases
 # ============================================================================
 
 test_dirty_flag() {
@@ -267,7 +267,7 @@ test_usage_update() {
     local used=$(quota_get "dev_test" "used_seconds")
     [ "$used" = "60" ] || { fail "Expected 60s, got '$used'"; return; }
     
-    # Delta clamp 测试
+    # Delta clamp test
     quota_set "dev_test2" "used_seconds" 0
     quota_set "dev_test2" "last_check" $((now - 300))
     quota_set "dev_test2" "online" 1
@@ -331,8 +331,8 @@ test_gc() {
     quota_set "dev_keep2" "used_seconds" 200
     quota_set "dev_orphan" "used_seconds" 300
     
-    # GC 需要 jsonfilter，跳过完整测试
-    # 仅验证设备数据正确写入
+    # GC requires jsonfilter; skip the full test
+    # Only verify that device data is written correctly
     local k1=$(quota_get "dev_keep1" "used_seconds")
     local k2=$(quota_get "dev_keep2" "used_seconds")
     [ "$k1" = "100" ] || { fail "dev_keep1 should exist, got '$k1'"; return; }
@@ -387,7 +387,7 @@ test_truth_table() {
 }
 
 # ============================================================================
-# 主函数
+# Main function
 # ============================================================================
 
 main() {

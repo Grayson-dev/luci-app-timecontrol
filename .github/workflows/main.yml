@@ -19,7 +19,7 @@ on:
         default: false
 
 jobs:
-  # 测试阶段
+  # Test stage
   test:
     name: Run Tests
     runs-on: ubuntu-latest
@@ -32,8 +32,8 @@ jobs:
           chmod +x tests/*.sh
           ./tests/run_all.sh
 
-  # 构建阶段（仅在 tag 推送时）
-  # 注：LUCI_PKGARCH=all，ipk 全平台通用，只需构建一个架构
+  # Build stage (only when a tag is pushed)
+  # Note: LUCI_PKGARCH=all, the ipk is architecture-independent, so only one architecture needs to be built
   build:
     name: Build Package
     runs-on: ubuntu-latest
@@ -82,7 +82,7 @@ jobs:
           replacesArtifacts: true
           artifacts: "bin/packages/x86_64/packages_ci/*.ipk"
 
-  # 更新 opkg 源 (gh-pages)
+  # Update opkg repository (gh-pages)
   update-opkg-repo:
     name: Update opkg Repository
     runs-on: ubuntu-latest
@@ -142,22 +142,22 @@ jobs:
       - name: Create README
         run: |
           cat > repo/README.md << 'EOF'
-          # luci-app-timecontrol opkg 源
+          # luci-app-timecontrol opkg repository
 
-          ## 首次使用：添加公钥
+          ## First-time use: add the public key
 
           ```bash
           wget -O /tmp/timecontrol.pub https://timoul.github.io/luci-app-timecontrol/key-build.pub
           opkg-key add /tmp/timecontrol.pub
           ```
 
-          ## 添加源
+          ## Add the repository
 
           ```bash
           echo "src/gz timecontrol https://timoul.github.io/luci-app-timecontrol" >> /etc/opkg/customfeeds.conf
           ```
 
-          ## 安装
+          ## Install
 
           ```bash
           opkg update
@@ -174,7 +174,7 @@ jobs:
           force_orphan: true
           commit_message: "chore: update opkg repo to ${{ github.ref_name }}"
 
-  # 手动更新 opkg 源（从最新 release 下载）
+  # Manually update opkg repository (download from latest release)
   update-opkg-repo-manual:
     name: Update opkg Repository (Manual)
     runs-on: ubuntu-latest
@@ -235,22 +235,22 @@ jobs:
       - name: Create README
         run: |
           cat > repo/README.md << 'EOF'
-          # luci-app-timecontrol opkg 源
+          # luci-app-timecontrol opkg repository
 
-          ## 首次使用：添加公钥
+          ## First-time use: add the public key
 
           ```bash
           wget -O /tmp/timecontrol.pub https://timoul.github.io/luci-app-timecontrol/key-build.pub
           opkg-key add /tmp/timecontrol.pub
           ```
 
-          ## 添加源
+          ## Add the repository
 
           ```bash
           echo "src/gz timecontrol https://timoul.github.io/luci-app-timecontrol" >> /etc/opkg/customfeeds.conf
           ```
 
-          ## 安装
+          ## Install
 
           ```bash
           opkg update

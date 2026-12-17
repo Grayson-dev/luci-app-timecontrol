@@ -1,18 +1,18 @@
 #!/bin/sh
-# timecontrol-quota CLI 集成测试
-# 用法: ./test_cli.sh
-# 测试 CLI 命令行接口功能
+# timecontrol-quota CLI integration tests
+# Usage: ./test_cli.sh
+# Test the CLI command-line interface
 
 SCRIPT_DIR=$(dirname "$0")
 PROJECT_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
 CLI_SCRIPT="$PROJECT_ROOT/luci-app-timecontrol/root/usr/bin/timecontrol-quota"
 
-# 测试计数
+# Test counters
 TESTS_RUN=0
 TESTS_PASSED=0
 TESTS_FAILED=0
 
-# 颜色输出
+# Color output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 NC='\033[0m'
@@ -34,22 +34,22 @@ run_test() {
 }
 
 # ============================================================================
-# Mock 环境设置
+# Mock environment setup
 # ============================================================================
 
-# 测试用临时目录
+# Temporary directory for tests
 TEST_TMP_DIR="/tmp/test_cli_$$"
 MOCK_BIN_DIR="$TEST_TMP_DIR/bin"
 MOCK_SHARE_DIR="$TEST_TMP_DIR/share"
 MOCK_LIBUBOX_DIR="$TEST_TMP_DIR/libubox"
 
-# 设置测试环境变量
+# Set test environment variables
 export QUOTA_TMP_FILE="$TEST_TMP_DIR/quota_tmp.json"
 export QUOTA_PERSIST_FILE="$TEST_TMP_DIR/quota_persist.json"
 export QUOTA_LOCK_FILE="$TEST_TMP_DIR/quota.lock"
 
 # ============================================================================
-# Mock jshn.sh（简化版 JSON 处理）
+# Mock jshn.sh (simplified JSON handling)
 # ============================================================================
 
 create_mock_jshn() {
@@ -169,29 +169,29 @@ MOCK_JSHN
 }
 
 # ============================================================================
-# Mock uci（返回空或测试数据）
+# Mock uci (returns empty or test data)
 # ============================================================================
 
 create_mock_uci() {
     cat > "$MOCK_BIN_DIR/uci" << 'MOCK_UCI'
 #!/bin/sh
-# Mock uci for testing - 返回空结果
+# Mock uci for testing - returns an empty result
 exit 1
 MOCK_UCI
     chmod +x "$MOCK_BIN_DIR/uci"
 }
 
 # ============================================================================
-# 创建修改版 CLI 脚本（使用 mock 路径）
+# Create a modified CLI script (using mock paths)
 # ============================================================================
 
 create_test_cli() {
-    # 复制原始脚本并修改路径
+    # Copy the original script and modify paths
     sed -e "s|/usr/share/timecontrol/quota.sh|$MOCK_SHARE_DIR/quota.sh|g" \
         "$CLI_SCRIPT" > "$MOCK_BIN_DIR/timecontrol-quota"
     chmod +x "$MOCK_BIN_DIR/timecontrol-quota"
     
-    # 复制 quota.sh 并修改 jshn.sh 路径 + 替换锁函数（高编号 fd 在 dash 中不支持）
+    # Copy quota.sh, modify the jshn.sh path, and replace lock functions (high-numbered fds are not supported in dash)
     mkdir -p "$MOCK_SHARE_DIR"
     sed -e "s|/usr/share/libubox/jshn.sh|$MOCK_LIBUBOX_DIR/jshn.sh|g" \
         -e 's/exec 200>"$QUOTA_LOCK_FILE"/touch "$QUOTA_LOCK_FILE"/' \
@@ -202,25 +202,25 @@ create_test_cli() {
 }
 
 # ============================================================================
-# 环境设置与清理
+# Environment setup and cleanup
 # ============================================================================
 
 setup() {
     mkdir -p "$TEST_TMP_DIR" "$MOCK_BIN_DIR" "$MOCK_SHARE_DIR" "$MOCK_LIBUBOX_DIR"
     
-    # 创建 mock 文件
+    # Create mock files
     create_mock_jshn
     create_mock_uci
     create_test_cli
     
-    # 设置 jshn 数据文件
+    # Set the jshn data file
     export JSHN_DATA_FILE="$TEST_TMP_DIR/jshn_data.txt"
     touch "$JSHN_DATA_FILE"
     
-    # 设置 PATH，mock 优先
+    # Set PATH with mock binaries first
     export PATH="$MOCK_BIN_DIR:$PATH"
     
-    # 清理测试文件
+    # Clean up test files
     rm -f "$QUOTA_TMP_FILE" "$QUOTA_PERSIST_FILE" "$QUOTA_LOCK_FILE"
 }
 
@@ -228,13 +228,13 @@ teardown() {
     rm -rf "$TEST_TMP_DIR"
 }
 
-# CLI 执行辅助函数
+# CLI execution helper
 run_cli() {
     "$MOCK_BIN_DIR/timecontrol-quota" "$@" 2>&1
 }
 
 # ============================================================================
-# 测试用例
+# Test cases
 # ============================================================================
 
 test_help() {
@@ -250,7 +250,7 @@ test_help() {
 }
 
 test_help_empty() {
-    # 无参数时应显示帮助
+    # Should display help when no arguments are given
     local output=$(run_cli)
     
     echo "$output" | grep -q "Usage:" || { fail "No args should show usage"; return; }
@@ -261,9 +261,9 @@ test_help_empty() {
 test_info() {
     local output=$(run_cli info)
     
-    # 应该显示 reset 信息
+    # Should display reset information
     echo "$output" | grep -qi "reset" || { fail "Info should show reset time"; return; }
-    # 应该显示设备统计
+    # Should display device statistics
     echo "$output" | grep -qi "devices" || { fail "Info should show device count"; return; }
     
     pass "Info command works"
@@ -272,7 +272,7 @@ test_info() {
 test_status_empty() {
     local output=$(run_cli status)
     
-    # 应该显示表头
+    # Should display table headers
     echo "$output" | grep -q "UID" || { fail "Status should show UID header"; return; }
     echo "$output" | grep -q "Target" || { fail "Status should show Target header"; return; }
     echo "$output" | grep -q "Used" || { fail "Status should show Used header"; return; }
@@ -285,7 +285,7 @@ test_status_empty() {
 test_status_json() {
     local output=$(run_cli status-json)
     
-    # 应该是有效 JSON 格式
+    # Should be valid JSON
     echo "$output" | grep -q "{" || { fail "Should output JSON object"; return; }
     echo "$output" | grep -q "next_reset" || { fail "Should have next_reset field"; return; }
     echo "$output" | grep -q "devices" || { fail "Should have devices field"; return; }
@@ -296,9 +296,9 @@ test_status_json() {
 test_unknown_command() {
     local output=$(run_cli unknown_cmd)
     
-    # 应该报告未知命令
+    # Should report an unknown command
     echo "$output" | grep -qi "unknown" || { fail "Should report unknown command"; return; }
-    # 并显示帮助
+    # And display help
     echo "$output" | grep -q "Usage:" || { fail "Should show usage after unknown command"; return; }
     
     pass "Unknown command handling works"
@@ -307,7 +307,7 @@ test_unknown_command() {
 test_reset_no_args() {
     local output=$(run_cli reset)
     
-    # 无参数时应显示用法
+    # Should display usage when no arguments are given
     echo "$output" | grep -q "Usage:" || { fail "Reset without args should show usage"; return; }
     echo "$output" | grep -q "reset" || { fail "Should show reset usage"; return; }
     
@@ -317,7 +317,7 @@ test_reset_no_args() {
 test_reset_invalid_uid() {
     local output=$(run_cli reset nonexistent_device)
     
-    # 应该报告设备不存在
+    # Should report that the device does not exist
     echo "$output" | grep -qi "not found" || { fail "Should report device not found"; return; }
     
     pass "Reset invalid uid reports error"
@@ -326,7 +326,7 @@ test_reset_invalid_uid() {
 test_add_no_args() {
     local output=$(run_cli add)
     
-    # 无参数时应显示用法
+    # Should display usage when no arguments are given
     echo "$output" | grep -q "Usage:" || { fail "Add without args should show usage"; return; }
     
     pass "Add without args shows usage"
@@ -335,7 +335,7 @@ test_add_no_args() {
 test_add_missing_minutes() {
     local output=$(run_cli add some_uid)
     
-    # 缺少 minutes 参数
+    # Missing the minutes argument
     echo "$output" | grep -q "Usage:" || { fail "Add without minutes should show usage"; return; }
     
     pass "Add without minutes shows usage"
@@ -344,7 +344,7 @@ test_add_missing_minutes() {
 test_add_invalid_minutes() {
     local output=$(run_cli add some_uid abc)
     
-    # 非数字应该报错
+    # Non-numeric input should report an error
     echo "$output" | grep -qi "must be.*integer\|must be.*number\|invalid" || { 
         fail "Add with invalid minutes should report error"; return
     }
@@ -355,7 +355,7 @@ test_add_invalid_minutes() {
 test_add_invalid_uid() {
     local output=$(run_cli add nonexistent_device 30)
     
-    # 应该报告设备不存在
+    # Should report that the device does not exist
     echo "$output" | grep -qi "not found" || { fail "Should report device not found"; return; }
     
     pass "Add invalid uid reports error"
@@ -364,14 +364,14 @@ test_add_invalid_uid() {
 test_status_invalid_uid() {
     local output=$(run_cli status nonexistent_device)
     
-    # 应该报告设备不存在
+    # Should report that the device does not exist
     echo "$output" | grep -qi "not found" || { fail "Should report device not found"; return; }
     
     pass "Status invalid uid reports error"
 }
 
 # ============================================================================
-# 主函数
+# Main function
 # ============================================================================
 
 main() {

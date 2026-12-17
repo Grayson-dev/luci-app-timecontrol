@@ -1,63 +1,63 @@
 #!/bin/sh
-# luci-app-timecontrol 配额核心函数库
-# 版本: 1.1.0
-# 日期: 2026-01-18
-# 修复: Oracle 审查 P0 问题
+# luci-app-timecontrol quota core library
+# Version: 1.1.0
+# Date: 2026-01-18
+# Fixes: Oracle review P0 issues
 
 # ============================================================================
-# 常量定义
+# Constant definitions
 # ============================================================================
 QUOTA_TMP_FILE="/tmp/timecontrol_quota.json"
 QUOTA_PERSIST_FILE="/etc/timecontrol_quota.json"
 QUOTA_LOCK_FILE="/var/lock/timecontrol_quota.lock"
-# 分离 /tmp 和 /etc 的脏标记和哈希，避免互相干扰
+# Keep separate dirty flags and hashes for /tmp and /etc to avoid interference
 QUOTA_DIRTY_TMP=0
 QUOTA_DIRTY_PERSIST=0
 QUOTA_LAST_HASH_TMP=""
 QUOTA_LAST_HASH_PERSIST=""
 
-# 加载 OpenWrt JSON 库
+# Load the OpenWrt JSON library
 . /usr/share/libubox/jshn.sh
 
 # ============================================================================
-# 数字清洗工具函数
+# Numeric sanitization utility functions
 # ============================================================================
 
-# 将输入规范化为整数，非数字返回默认值
-# 参数: 输入值 [默认值=0]
-# 输出: 纯整数
+# Normalize input to an integer; return the default for non-numeric input
+# Parameters: input value [default=0]
+# Output: plain integer
 _to_int() {
     local val="$1"
     local default="${2:-0}"
     
-    # 去除前后空格
+    # Strip leading and trailing whitespace
     val=$(echo "$val" | tr -d ' \t\n\r')
     
-    # 空值返回默认
+    # Return default for empty value
     [ -z "$val" ] && { echo "$default"; return; }
     
-    # 去除前导零（避免八进制问题）
-    # 保留负号，去除数字部分的前导零
+    # Remove leading zeros (avoid octal issues)
+    # Preserve the minus sign, remove leading zeros from the numeric part
     case "$val" in
         -*)
             local sign="-"
             local num="${val#-}"
-            # 去除前导零
+            # Remove leading zeros
             while [ "${num#0}" != "$num" ] && [ "${#num}" -gt 1 ]; do
                 num="${num#0}"
             done
-            # 检查是否为纯数字
+            # Check whether it is purely numeric
             case "$num" in
                 ''|*[!0-9]*) echo "$default"; return ;;
             esac
             echo "${sign}${num}"
             ;;
         *)
-            # 去除前导零
+            # Remove leading zeros
             while [ "${val#0}" != "$val" ] && [ "${#val}" -gt 1 ]; do
                 val="${val#0}"
             done
-            # 检查是否为纯数字
+            # Check whether it is purely numeric
             case "$val" in
                 ''|*[!0-9]*) echo "$default"; return ;;
             esac
@@ -67,14 +67,14 @@ _to_int() {
 }
 
 # ============================================================================
-# 文件锁（flock）
+# File lock (flock)
 # ============================================================================
 
-# 获取排它锁
+# Acquire an exclusive lock
 quota_lock() {
-    # 检查 flock 是否可用
+    # Check whether flock is available
     if ! command -v flock >/dev/null 2>&1; then
-        # flock 不可用，使用简单文件锁
+        # flock unavailable; use a simple file lock
         local lockdir="$(dirname "$QUOTA_LOCK_FILE")"
         mkdir -p "$lockdir" 2>/dev/null
         while ! mkdir "$QUOTA_LOCK_FILE.dir" 2>/dev/null; do
@@ -88,7 +88,7 @@ quota_lock() {
     flock -x 200
 }
 
-# 释放锁
+# Release the lock
 quota_unlock() {
     if ! command -v flock >/dev/null 2>&1; then
         rmdir "$QUOTA_LOCK_FILE.dir" 2>/dev/null
@@ -100,7 +100,7 @@ quota_unlock() {
 }
 
 # ============================================================================
-# 脏标记管理
+# Dirty flag management
 # ============================================================================
 
 quota_mark_dirty() {
@@ -119,10 +119,10 @@ quota_should_write_persist() {
 }
 
 # ============================================================================
-# JSON 读写
+# JSON read/write
 # ============================================================================
 
-# 初始化空的配额结构
+# Initialize an empty quota structure
 _quota_init_empty() {
     json_init
     json_add_int "version" 1
@@ -134,13 +134,13 @@ _quota_init_empty() {
     QUOTA_LAST_HASH_PERSIST=""
 }
 
-# 从文件加载配额状态到内存
-# 优先从 /tmp 读取，/tmp 损坏时 fallback 到 /etc
+# Load quota state from file into memory
+# Prefer reading from /tmp; fall back to /etc if /tmp is corrupted
 quota_load() {
     local content=""
     local loaded=0
     
-    # 尝试 /tmp
+    # Try /tmp
     if [ -f "$QUOTA_TMP_FILE" ]; then
         content=$(cat "$QUOTA_TMP_FILE" 2>/dev/null)
         if [ -n "$content" ]; then
@@ -151,26 +151,26 @@ quota_load() {
         fi
     fi
     
-    # /tmp 失败，尝试 /etc
+    # /tmp failed; try /etc
     if [ "$loaded" != "1" ] && [ -f "$QUOTA_PERSIST_FILE" ]; then
         content=$(cat "$QUOTA_PERSIST_FILE" 2>/dev/null)
         if [ -n "$content" ]; then
             json_init
             if json_load "$content" 2>/dev/null; then
                 loaded=1
-                # 从持久化恢复成功，标记脏以便写回 /tmp
+                # Restored from persistent state; mark dirty to write back to /tmp
                 quota_mark_dirty
             fi
         fi
     fi
     
-    # 都失败，初始化空结构
+    # Both failed; initialize an empty structure
     if [ "$loaded" != "1" ]; then
         _quota_init_empty
         return 0
     fi
     
-    # 加载成功后，更新两边的哈希基准（避免误判变更）
+    # After successful load, update both hash baselines (avoid false change detection)
     local current_hash
     if command -v md5sum >/dev/null 2>&1; then
         current_hash=$(json_dump 2>/dev/null | md5sum | cut -d' ' -f1)
@@ -183,9 +183,9 @@ quota_serialize() {
     json_dump 2>/dev/null
 }
 
-# 获取设备字段值
-# 参数: uid 字段名
-# 返回: 字段值（失败时返回空字符串）
+# Get a device field value
+# Parameters: uid field name
+# Returns: field value (empty string on failure)
 quota_get() {
     local uid="$1"
     local field="$2"
@@ -203,25 +203,25 @@ quota_get() {
     echo "$value"
 }
 
-# 设置设备字段值并标记脏
-# 参数: uid 字段名 值
+# Set a device field value and mark dirty
+# Parameters: uid field name value
 quota_set() {
     local uid="$1"
     local field="$2"
     local val="$3"
     
     {
-        # 进入 devices 对象
+        # Enter the devices object
         if ! json_select "devices"; then
-            # devices 不存在，在 root 创建
+            # devices does not exist; create it at root
             json_add_object "devices"
             json_close_object
             json_select "devices" || return 1
         fi
         
-        # 检查设备是否存在
+        # Check whether the device exists
         if ! json_select "$uid"; then
-            # 设备不存在，创建新设备对象
+            # Device does not exist; create a new device object
             json_add_object "$uid"
             json_add_string "target" ""
             json_add_int "used_seconds" 0
@@ -231,7 +231,7 @@ quota_set() {
             json_select "$uid" || { json_select ..; return 1; }
         fi
         
-        # 设置字段值（数字类型做清洗）
+        # Set field value (sanitize numeric types)
         case "$field" in
             used_seconds|last_check|online)
                 val=$(_to_int "$val" 0)
@@ -249,7 +249,7 @@ quota_set() {
     quota_mark_dirty
 }
 
-# 获取全局字段值
+# Get a global field value
 quota_get_global() {
     local field="$1"
     local value=""
@@ -257,7 +257,7 @@ quota_get_global() {
     echo "$value"
 }
 
-# 设置全局字段值
+# Set a global field value
 quota_set_global() {
     local field="$1"
     local val="$2"
@@ -278,7 +278,7 @@ quota_set_global() {
 }
 
 # ============================================================================
-# 原子写入
+# Atomic writes
 # ============================================================================
 
 quota_write() {
@@ -303,7 +303,7 @@ quota_write() {
     return 0
 }
 
-# 写入 /etc 持久化文件（独立脏标记和哈希）
+# Write the /etc persistent file (separate dirty flag and hash)
 quota_persist() {
     local content
     local new_hash
@@ -326,7 +326,7 @@ quota_persist() {
     return 0
 }
 
-# 写入 /tmp 临时文件（独立脏标记和哈希）
+# Write the /tmp temporary file (separate dirty flag and hash)
 quota_flush() {
     local content
     local new_hash
@@ -350,10 +350,10 @@ quota_flush() {
 }
 
 # ============================================================================
-# 配额计算
+# Quota calculations
 # ============================================================================
 
-# 检查设备配额是否耗尽
+# Check whether the device quota is exhausted
 quota_is_exhausted() {
     local uid="$1"
     local quota_minutes="$2"
@@ -368,7 +368,7 @@ quota_is_exhausted() {
     return 1
 }
 
-# 更新设备使用量
+# Update device usage
 quota_update_usage() {
     local uid="$1"
     local now="$2"
@@ -381,14 +381,14 @@ quota_update_usage() {
     was_online=$(_to_int "$(quota_get "$uid" "online")" 0)
     last_check=$(_to_int "$(quota_get "$uid" "last_check")" 0)
     
-    # 刚从 offline 转 online，重置计时起点
+    # Just transitioned from offline to online; reset the timing start point
     if [ "$was_online" != "1" ]; then
         quota_set "$uid" "last_check" "$now"
         quota_set "$uid" "online" 1
         return 0
     fi
     
-    # 持续 online，累加时间（上限 120 秒防跳变）
+    # Continuously online; accumulate time (capped at 120 seconds to prevent jumps)
     delta=$((now - last_check))
     [ "$delta" -gt 120 ] && delta=120
     [ "$delta" -lt 0 ] && delta=0
@@ -400,7 +400,7 @@ quota_update_usage() {
     fi
 }
 
-# 标记设备离线
+# Mark device offline
 quota_mark_offline() {
     local uid="$1"
     local was_online
@@ -411,7 +411,7 @@ quota_mark_offline() {
     fi
 }
 
-# 重置所有设备配额
+# Reset quotas for all devices
 quota_reset_all() {
     local now
     local uids
@@ -438,7 +438,7 @@ quota_reset_all() {
     quota_mark_dirty
 }
 
-# 计算下次配额重置的 epoch 时间
+# Calculate the epoch time of the next quota reset
 quota_calculate_next_reset() {
     local reset_hour="$1"
     local now
@@ -447,23 +447,23 @@ quota_calculate_next_reset() {
     local tomorrow_reset
     
     reset_hour=$(_to_int "$reset_hour" 0)
-    # 限制范围 0-23
+    # Clamp range to 0-23
     [ "$reset_hour" -lt 0 ] && reset_hour=0
     [ "$reset_hour" -gt 23 ] && reset_hour=0
     
     now=$(date +%s)
     now=$(_to_int "$now" 0)
     
-    # 获取今天 0 点的 epoch
+    # Get the epoch of today's 00:00
     today_start=$(date -d "$(date +%Y-%m-%d)" +%s 2>/dev/null)
     
-    # 如果 busybox date 不支持 -d，使用替代方案
+    # If busybox date does not support -d, use an alternative
     if [ -z "$today_start" ] || [ "$today_start" = "" ]; then
         local hour min sec
         hour=$(date +%H)
         min=$(date +%M)
         sec=$(date +%S)
-        # 使用 10# 避免八进制问题
+        # Use 10# to avoid octal issues
         hour=$((10#$hour + 0))
         min=$((10#$min + 0))
         sec=$((10#$sec + 0))
@@ -483,7 +483,7 @@ quota_calculate_next_reset() {
 }
 
 # ============================================================================
-# 在线判定
+# Online detection
 # ============================================================================
 
 quota_is_online() {
@@ -491,12 +491,12 @@ quota_is_online() {
     local state
     local ip
     
-    # 检查必要命令
+    # Check required commands
     command -v ip >/dev/null 2>&1 || return 1
     
-    # MAC 格式: XX:XX:XX:XX:XX:XX
+    # MAC format: XX:XX:XX:XX:XX:XX
     if echo "$target" | grep -qE '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'; then
-        # MAC 地址：从 /proc/net/arp 反查 IP（使用 -F 固定字符串匹配）
+        # MAC address: reverse-lookup IP from /proc/net/arp (using -F for fixed-string matching)
         ip=$(grep -iF "$target" /proc/net/arp 2>/dev/null | awk '{print $1}' | head -1)
         if [ -n "$ip" ]; then
             quota_is_online "$ip" && return 0
@@ -504,7 +504,7 @@ quota_is_online() {
         return 1
     fi
     
-    # IPv4 格式
+    # IPv4 format
     if echo "$target" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
         state=$(ip neigh show "$target" 2>/dev/null | awk '{print $NF}')
         case "$state" in
@@ -519,7 +519,7 @@ quota_is_online() {
 }
 
 # ============================================================================
-# 格式校验
+# Format validation
 # ============================================================================
 
 quota_is_single_target() {
@@ -529,19 +529,19 @@ quota_is_single_target() {
     echo "$target" | grep -q '/' && return 1
     # IP range
     echo "$target" | grep -q '-' && return 1
-    # 多值
+    # Multiple values
     echo "$target" | grep -qE '[, ]' && return 1
     
-    # 单 IPv4
+    # Single IPv4
     echo "$target" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' && return 0
-    # 单 MAC
+    # Single MAC
     echo "$target" | grep -qE '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$' && return 0
     
     return 1
 }
 
 # ============================================================================
-# GC 清理（使用 jshn 重建，不依赖 jsonfilter）
+# GC cleanup (rebuild using jshn, no jsonfilter dependency)
 # ============================================================================
 
 quota_gc() {
@@ -552,14 +552,14 @@ quota_gc() {
     local valid
     local has_orphan=0
     
-    # 临时存储有效设备数据
+    # Temporarily store valid device data
     local dev_data=""
     
     {
         json_select "devices" || return 0
         json_get_keys existing_uids
         
-        # 检查是否有孤儿项并收集有效设备数据
+        # Check for orphan entries and collect valid device data
         for uid in $existing_uids; do
             found=0
             for valid in $valid_uids; do
@@ -572,7 +572,7 @@ quota_gc() {
             if [ "$found" = "0" ]; then
                 has_orphan=1
             else
-                # 收集有效设备数据
+                # Collect valid device data
                 if json_select "$uid"; then
                     local target used_seconds last_check online
                     json_get_var target "target"
@@ -588,19 +588,19 @@ quota_gc() {
         json_select ..
     } 2>/dev/null
     
-    # 如果有孤儿项，重建 devices 对象
+    # If there are orphan entries, rebuild the devices object
     if [ "$has_orphan" = "1" ]; then
         local version next_reset
         version=$(_to_int "$(quota_get_global "version")" 1)
         next_reset=$(_to_int "$(quota_get_global "next_reset_epoch")" 0)
         
-        # 重新初始化
+        # Re-initialize
         json_init
         json_add_int "version" "$version"
         json_add_int "next_reset_epoch" "$next_reset"
         json_add_object "devices"
         
-        # 恢复有效设备
+        # Restore valid devices
         for entry in $dev_data; do
             [ -z "$entry" ] && continue
             local uid target used_seconds last_check online
@@ -623,7 +623,7 @@ quota_gc() {
     fi
 }
 
-# 初始化设备配额记录
+# Initialize a device quota record
 quota_init_device() {
     local uid="$1"
     local target="$2"
@@ -638,9 +638,9 @@ quota_init_device() {
     quota_set "$uid" "online" 0
 }
 
-# 确保设备配额记录存在（不重置已有用量）
-# 参数: uid target now
-# 设备不存在时创建，存在时仅更新 target
+# Ensure the device quota record exists (do not reset existing usage)
+# Parameters: uid target now
+# Create if the device does not exist; otherwise update only target
 quota_ensure_device() {
     local uid="$1"
     local target="$2"
@@ -650,17 +650,17 @@ quota_ensure_device() {
     
     now=$(_to_int "$now" 0)
     
-    # 检查设备是否已存在
+    # Check whether the device already exists
     existing_used=$(quota_get "$uid" "used_seconds")
     
     if [ -z "$existing_used" ]; then
-        # 设备不存在，初始化
+        # Device does not exist; initialize it
         quota_set "$uid" "target" "$target"
         quota_set "$uid" "used_seconds" 0
         quota_set "$uid" "last_check" "$now"
         quota_set "$uid" "online" 0
     else
-        # 设备存在，仅更新 target（MAC 可能变化）
+        # Device exists; update only target (MAC may change)
         existing_target=$(quota_get "$uid" "target")
         if [ "$existing_target" != "$target" ]; then
             quota_set "$uid" "target" "$target"
@@ -668,7 +668,7 @@ quota_ensure_device() {
     fi
 }
 
-# 获取设备剩余秒数
+# Get remaining seconds for the device
 quota_get_remaining() {
     local uid="$1"
     local quota_minutes="$2"
@@ -684,7 +684,7 @@ quota_get_remaining() {
     echo "$remaining"
 }
 
-# 格式化秒数为易读字符串
+# Format seconds into a human-readable string
 quota_format_time() {
     local seconds="$1"
     local hours

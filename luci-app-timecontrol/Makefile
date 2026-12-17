@@ -1,7 +1,7 @@
 #
 # Copyright (C) 2006-2017 OpenWrt.org
 # Copyright (C) 2022-2025 sirpdboy <herboy2008@gmail.com>
-# Copyright (C) 2026 配额功能扩展
+# Copyright (C) 2026 Quota feature extension
 # This is free software, licensed under the GNU General Public License v2.
 # See /LICENSE for more information.
 #
@@ -28,7 +28,7 @@ endef
 define Package/$(PKG_NAME)/postinst
 #!/bin/sh
 rm -f /tmp/luci-*
-# 确保新增脚本可执行
+# Ensure newly added scripts are executable
 chmod +x /usr/bin/timecontrol-quota 2>/dev/null
 chmod +x /usr/libexec/timecontrol-status 2>/dev/null
 chmod +x /usr/share/timecontrol/quota.sh 2>/dev/null

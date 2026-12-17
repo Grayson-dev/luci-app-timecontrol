@@ -10,7 +10,7 @@ if [ -z "$lang" ] || [[ "$lang" == "auto" ]]; then
 fi
 
 translate() {
-	# 处理特殊字符
+	# Handle special characters
 	local lua_script=$(cat <<LUA
 	require "luci.i18n".setlanguage("$lang")
 	print(require "luci.i18n".translate([==[$1]==]))
@@ -21,7 +21,7 @@ LUA
 }
 
 if [ "$1" == "clear_log" ]; then
-	# 清空日志
+	# Clear the log
 	>"${logfile}"
 
 elif [ "$1" == "child" ]; then

@@ -1,12 +1,12 @@
 #!/bin/sh
-# 运行所有测试
-# 用法: ./tests/run_all.sh
+# Run all tests
+# Usage: ./tests/run_all.sh
 
 SCRIPT_DIR=$(dirname "$0")
 cd "$SCRIPT_DIR" || exit 1
 
 echo "=============================================="
-echo "  luci-app-timecontrol 配额功能测试套件"
+echo "  luci-app-timecontrol Quota Test Suite"
 echo "=============================================="
 echo ""
 
@@ -30,20 +30,20 @@ run_suite() {
     echo ""
 }
 
-# 运行测试套件
-run_suite "test_quota.sh" "核心函数库测试"
-run_suite "test_cli.sh" "CLI 工具测试"
+# Run test suites
+run_suite "test_quota.sh" "Core Library Tests"
+run_suite "test_cli.sh" "CLI Tool Tests"
 
-# 总结
+# Summary
 echo "=============================================="
-echo "  测试套件总结"
+echo "  Test Suite Summary"
 echo "=============================================="
-echo "  通过: $PASSED_SUITES / $TOTAL_SUITES"
+echo "  Passed: $PASSED_SUITES / $TOTAL_SUITES"
 
 if [ $FAILED_SUITES -gt 0 ]; then
-    echo "  失败: $FAILED_SUITES"
+    echo "  Failed: $FAILED_SUITES"
     exit 1
 else
-    echo "  所有测试套件通过!"
+    echo "  All test suites passed!"
     exit 0
 fi
