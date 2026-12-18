@@ -353,6 +353,88 @@ test_next_reset() {
     pass "Next reset calculation works"
 }
 
+test_traffic_helpers() {
+    local fam=$(quota_target_family "192.168.1.100")
+    [ "$fam" = "ip" ] || { fail "Expected family ip, got '$fam'"; return; }
+
+    fam=$(quota_target_family "00:11:22:33:44:55")
+    [ "$fam" = "inet" ] || { fail "Expected family inet, got '$fam'"; return; }
+
+    fam=$(quota_target_family "2001:db8::1")
+    [ "$fam" = "ip6" ] || { fail "Expected family ip6, got '$fam'"; return; }
+
+    quota_target_family "192.168.1.0/24" && { fail "CIDR should not have a target family"; return; }
+
+    local bytes=$(quota_threshold_to_bytes 32 60)
+    [ "$bytes" = "32768" ] || { fail "Expected 32768 bytes, got '$bytes'"; return; }
+
+    bytes=$(quota_threshold_to_bytes 32 30)
+    [ "$bytes" = "16384" ] || { fail "Expected 16384 bytes, got '$bytes'"; return; }
+
+    bytes=$(quota_threshold_to_bytes "" 60)
+    [ "$bytes" = "32768" ] || { fail "Empty threshold should default to 32 KB/min, got '$bytes'"; return; }
+
+    bytes=$(quota_threshold_to_bytes 0 60)
+    [ "$bytes" = "32768" ] || { fail "Zero threshold should default to 32 KB/min, got '$bytes'"; return; }
+
+    pass "Traffic threshold helpers work"
+}
+
+test_traffic_usage_update() {
+    quota_load
+    local now=$(date +%s)
+
+    quota_set "dev_tr" "used_seconds" 100
+    quota_set "dev_tr" "last_check" $((now - 60))
+    quota_set "dev_tr" "online" 0
+
+    quota_update_usage "dev_tr" "$now" 1
+    local used=$(quota_get "dev_tr" "used_seconds")
+    [ "$used" = "160" ] || { fail "Traffic mode should count on transition: expected 160, got '$used'"; return; }
+
+    local online=$(quota_get "dev_tr" "online")
+    [ "$online" = "1" ] || { fail "Should be online after active interval"; return; }
+
+    quota_mark_offline "dev_tr" "$now"
+    online=$(quota_get "dev_tr" "online")
+    [ "$online" = "0" ] || { fail "Should be offline after idle interval"; return; }
+
+    local last=$(quota_get "dev_tr" "last_check")
+    [ "$last" = "$now" ] || { fail "Offline should advance last_check: expected $now, got '$last'"; return; }
+
+    pass "Traffic usage update works"
+}
+
+test_traffic_stats() {
+    quota_load
+
+    quota_update_traffic_stats "dev_stats" 32768 60 32
+    local kb=$(quota_get "dev_stats" "last_usage_kb")
+    local over=$(quota_get "dev_stats" "last_usage_over")
+    [ "$kb" = "32" ] || { fail "Expected 32 KB/min, got '$kb'"; return; }
+    [ "$over" = "0" ] || { fail "Equal to threshold should not be over, got '$over'"; return; }
+
+    quota_update_traffic_stats "dev_stats" 33792 60 32
+    kb=$(quota_get "dev_stats" "last_usage_kb")
+    over=$(quota_get "dev_stats" "last_usage_over")
+    [ "$kb" = "33" ] || { fail "Expected 33 KB/min, got '$kb'"; return; }
+    [ "$over" = "1" ] || { fail "Above threshold should be marked over, got '$over'"; return; }
+
+    quota_update_traffic_stats "dev_stats" 16384 30 32
+    kb=$(quota_get "dev_stats" "last_usage_kb")
+    over=$(quota_get "dev_stats" "last_usage_over")
+    [ "$kb" = "32" ] || { fail "Expected 32 KB/min for 16KB/30s, got '$kb'"; return; }
+    [ "$over" = "0" ] || { fail "16KB/30s equals 32KB/min, got over '$over'"; return; }
+
+    quota_update_traffic_stats "dev_stats" 0 60 32
+    kb=$(quota_get "dev_stats" "last_usage_kb")
+    over=$(quota_get "dev_stats" "last_usage_over")
+    [ "$kb" = "0" ] || { fail "Expected 0 KB/min for no traffic, got '$kb'"; return; }
+    [ "$over" = "0" ] || { fail "No traffic should not be over, got '$over'"; return; }
+
+    pass "Traffic usage stats work"
+}
+
 test_truth_table() {
     local should_block=0
     local should_count=0
@@ -408,6 +490,9 @@ main() {
     run_test test_single_target
     run_test test_gc
     run_test test_next_reset
+    run_test test_traffic_helpers
+    run_test test_traffic_usage_update
+    run_test test_traffic_stats
     run_test test_truth_table
     
     teardown

@@ -171,7 +171,7 @@ cmd_status_json() {
         [ -z "$next_reset_str" ] && next_reset_str=$(date -r "$next_reset" "+%Y-%m-%d %H:%M:%S" 2>/dev/null)
     fi
     
-    # Collect device data (format: uid|target|quota_minutes|used_seconds|online)
+    # Collect device data (format: uid|target|quota_minutes|used_seconds|online|last_usage_kb|last_usage_over)
     local collected_data=""
     
     if [ -n "$filter_uid" ] && [ "$filter_uid" != "all" ]; then
@@ -185,7 +185,9 @@ cmd_status_json() {
             if [ "$quota_enabled" = "1" ]; then
                 local used_seconds=$(_to_int "$(quota_get "$filter_uid" "used_seconds")" 0)
                 local online=$(_to_int "$(quota_get "$filter_uid" "online")" 0)
-                collected_data="$filter_uid|$target|$quota_minutes|$used_seconds|$online"
+                local last_usage_kb=$(_to_int "$(quota_get "$filter_uid" "last_usage_kb")" 0)
+                local last_usage_over=$(_to_int "$(quota_get "$filter_uid" "last_usage_over")" 0)
+                collected_data="$filter_uid|$target|$quota_minutes|$used_seconds|$online|$last_usage_kb|$last_usage_over"
             fi
         fi
     else
@@ -205,12 +207,14 @@ cmd_status_json() {
             
             local used_seconds=$(_to_int "$(quota_get "$uid" "used_seconds")" 0)
             local online=$(_to_int "$(quota_get "$uid" "online")" 0)
+            local last_usage_kb=$(_to_int "$(quota_get "$uid" "last_usage_kb")" 0)
+            local last_usage_over=$(_to_int "$(quota_get "$uid" "last_usage_over")" 0)
             
             if [ -z "$collected_data" ]; then
-                collected_data="$uid|$target|$quota_minutes|$used_seconds|$online"
+                collected_data="$uid|$target|$quota_minutes|$used_seconds|$online|$last_usage_kb|$last_usage_over"
             else
                 collected_data="$collected_data
-$uid|$target|$quota_minutes|$used_seconds|$online"
+$uid|$target|$quota_minutes|$used_seconds|$online|$last_usage_kb|$last_usage_over"
             fi
         done
         IFS="$IFS_OLD"
@@ -233,6 +237,8 @@ $uid|$target|$quota_minutes|$used_seconds|$online"
         local quota_minutes=$(_to_int "$(echo "$line" | cut -d'|' -f3)" 0)
         local used_seconds=$(_to_int "$(echo "$line" | cut -d'|' -f4)" 0)
         local online=$(_to_int "$(echo "$line" | cut -d'|' -f5)" 0)
+        local last_usage_kb=$(_to_int "$(echo "$line" | cut -d'|' -f6)" 0)
+        local last_usage_over=$(_to_int "$(echo "$line" | cut -d'|' -f7)" 0)
         
         local used_minutes=$((used_seconds / 60))
         local remaining_minutes=$((quota_minutes - used_minutes))
@@ -250,6 +256,8 @@ $uid|$target|$quota_minutes|$used_seconds|$online"
         json_add_string "remaining_formatted" "$remaining_fmt"
         json_add_boolean "online" "$online"
         json_add_boolean "exhausted" "$exhausted"
+        json_add_int "last_usage_kb" "$last_usage_kb"
+        json_add_boolean "last_usage_over" "$last_usage_over"
         json_close_object
     done
     IFS="$IFS_OLD"
@@ -269,6 +277,8 @@ reset_device() {
     quota_set "$uid" "used_seconds" 0
     quota_set "$uid" "last_check" "$now"
     quota_set "$uid" "online" 0
+    quota_set "$uid" "last_usage_kb" 0
+    quota_set "$uid" "last_usage_over" 0
 }
 
 # reset command

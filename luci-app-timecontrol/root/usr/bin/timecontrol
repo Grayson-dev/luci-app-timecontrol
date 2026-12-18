@@ -409,6 +409,10 @@ stop_timecontrol() {
                 nft delete table "$chain" filter
             fi
         done
+        nft delete table ip timecontrol_quota 2>/dev/null || true
+        nft delete table ip6 timecontrol_quota 2>/dev/null || true
+        nft delete table inet timecontrol_quota 2>/dev/null || true
+        nft delete table bridge timecontrol_quota 2>/dev/null || true
         dbg "All nftables rules have been cleared."
     elif [ -n "$iptables_ver" ]; then
     
@@ -698,50 +702,43 @@ test_parse() {
 
 show_status() {
     echo ""
-    echo "┌────────────────────────────────────────────┐"
-    echo "│           Time Control System Status        │"
-    echo "├────────────────────────────────────────────┤"
+    echo "Time Control System Status"
     
     # Control mode
     if [ "$StrongCHAIN" -eq 1 ]; then
-        echo "│    Control mode: Strong control (INPUT chain) │"
-        echo "│    Blocks router and internet access, immediate │"
+        echo "Control mode: Strong control (INPUT chain)"
+        echo "Blocks router and internet access, immediate"
     else
-        echo "│    Control mode: Ordinary control (FORWARD chain) │"
-        echo "│    Blocks internet access only, may have delay │"
+        echo "Control mode: Ordinary control (FORWARD chain)"
+        echo "Blocks internet access only, may have delay"
     fi
-    
-    echo "├────────────────────────────────────────────┤"
    
     # Current time
-    echo "│ Current time: $(date '+%Y-%m-%d %H:%M:%S')             │"
-    echo "│ Weekday: $(date '+%u' | sed 's/1/Monday/;s/2/Tuesday/;s/3/Wednesday/;s/4/Thursday/;s/5/Friday/;s/6/Saturday/;s/7/Sunday/')                               │"
-    echo "├────────────────────────────────────────────┤"
+    echo "Current time: $(date '+%Y-%m-%d %H:%M:%S')"
+    echo "Weekday: $(date '+%u' | sed 's/1/Monday/;s/2/Tuesday/;s/3/Wednesday/;s/4/Thursday/;s/5/Friday/;s/6/Saturday/;s/7/Sunday/')"
     
     if [ -s "$IDLIST" ]; then
     local device_count=$(wc -l < $IDLIST 2>/dev/null || echo "0")
-    echo "│ Blocked devices: $device_count                           │"
+    echo "Blocked devices: $device_count"
     
     # Show the first 5 devices
-        echo "├────────────────────────────────────────────┤"
-        echo "│ Devices under control:                     │"
+        echo "Devices under control:"
         local count=0
         cat "$IDLIST" | sed 's/!//g' | head -5 | while read id; do
             count=$((count + 1))
             local target=$(config_t_get device mac "$id")
             local comment=$(config_t_get device comment "$id" "Device $id")
-            printf "│ %2d  %-15s %-20s     │\n" $count "$comment" "$target"
+            printf "  %2d  %-15s %-20s\n" $count "$comment" "$target"
         done
         
         if [ $device_count -gt 5 ]; then
-            echo "│ ... and $(($device_count - 5)) more devices      │"
+            echo "  ... and $(($device_count - 5)) more devices"
         fi
     else
     
-    echo "│ Blocked devices: 0                         │"
+    echo "Blocked devices: 0"
     fi
     
-    echo "└────────────────────────────────────────────┘"
     echo ""
 }
 

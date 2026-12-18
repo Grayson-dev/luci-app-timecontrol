@@ -158,8 +158,8 @@ msgstr "已耗尽"
 msgid "Note: Quota is not available for CIDR/range addresses."
 msgstr "注意：CIDR/范围地址不支持配额功能。"
 
-msgid "Block time periods take priority; quota is only consumed when online and not blocked."
-msgstr "禁网时段优先阻断；仅在允许上网且在线时消耗配额。"
+msgid "Block time periods take priority. Quota is consumed only when the device is not blocked and its internet traffic exceeds the configured threshold (KB/min)."
+msgstr "禁网时段优先。仅在设备未被阻断且其互联网流量超过配置阈值（KB/分钟）时消耗配额。"
 
 msgid "Quota minutes must be greater than 0"
 msgstr "配额分钟数必须大于0"
@@ -214,3 +214,21 @@ msgstr "全局设置"
 
 msgid "Please select at least one day"
 msgstr "请至少选择一天"
+
+msgid "Threshold (KB/min)"
+msgstr "阈值 (KB/分钟)"
+
+msgid "Threshold"
+msgstr "阈值"
+
+msgid "KB/min"
+msgstr "KB/分钟"
+
+msgid "Threshold must be greater than 0"
+msgstr "阈值必须大于0"
+
+msgid "Last usage (KB/min)"
+msgstr "最近消耗 (KB/分钟)"
+
+msgid "Last usage"
+msgstr "最近消耗"

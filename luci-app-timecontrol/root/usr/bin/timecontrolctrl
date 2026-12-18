@@ -17,6 +17,7 @@ cleanup_and_exit() {
     quota_load
     quota_persist
     quota_unlock
+    quota_traffic_flush
     exit 0
 }
 trap 'cleanup_and_exit' TERM INT
@@ -120,6 +121,32 @@ ensure_device_uids() {
     [ "$changed" = "1" ] && uci commit timecontrol
 }
 
+# Rebuild nftables traffic accounting rules from current UCI device list
+rebuild_traffic_accounting() {
+    local added=0
+    local idx=0
+    traffic_ready=0
+
+    quota_traffic_flush
+    command -v nft >/dev/null 2>&1 || return 0
+
+    while uci -q get "${NAME}.@device[${idx}]" >/dev/null 2>&1; do
+        local enable=$(uci -q get "${NAME}.@device[${idx}].enable")
+        local quota_enabled=$(uci -q get "${NAME}.@device[${idx}].quota_enabled")
+        local uid=$(uci -q get "${NAME}.@device[${idx}].uid")
+        local target=$(uci -q get "${NAME}.@device[${idx}].mac")
+
+        if [ "$enable" = "1" ] && [ "$quota_enabled" = "1" ] && [ -n "$uid" ] && [ -n "$target" ]; then
+            if quota_traffic_add "$uid" "$target" 2>/dev/null; then
+                added=1
+            fi
+        fi
+        idx=$((idx + 1))
+    done
+    [ "$added" = "1" ] && traffic_ready=1
+    return 0
+}
+
 # ============================================================================
 # Initialization
 # ============================================================================
@@ -158,6 +185,10 @@ quota_flush
 quota_persist
 quota_unlock
 
+# Initialize traffic accounting counters before the first interval
+rebuild_traffic_accounting
+traffic_started_at=$(date +%s)
+
 # ============================================================================
 # Main loop
 # ============================================================================
@@ -165,6 +196,11 @@ quota_unlock
 while :; do
     now=$(date +%s)
     
+    # Elapsed time since the previous traffic accounting interval
+    traffic_interval=$((now - traffic_started_at))
+    [ "$traffic_interval" -lt 1 ] && traffic_interval=60
+    [ "$traffic_interval" -gt 120 ] && traffic_interval=120
+
     # Acquire lock to protect quota reads/writes
     quota_lock
     quota_load
@@ -195,6 +231,9 @@ while :; do
         # Get quota configuration
         quota_enabled=$(config_t_get device quota_enabled $id 0)
         quota_minutes=$(config_t_get device quota_minutes $id 0)
+        quota_threshold_kb=$(config_t_get device quota_threshold_kb $id 32)
+        quota_threshold_kb=$(_to_int "$quota_threshold_kb" 32)
+        [ "$quota_threshold_kb" -lt 1 ] && quota_threshold_kb=32
         
         # Ensure the device quota record exists (do not reset existing usage)
         if [ "$quota_enabled" = "1" ]; then
@@ -208,11 +247,28 @@ while :; do
             block_period=0
         fi
         
-        # Compute is_online
-        if quota_is_online "$target"; then
-            is_online=1
+        # Compute is_online from forwarded traffic (fallback to ARP/neighbor)
+        traffic_mode=0
+        if [ "$quota_enabled" = "1" ] && [ "$traffic_ready" = "1" ]; then
+            traffic_bytes=$(quota_traffic_read "$uid" "$target")
+            if [ $? -eq 0 ]; then
+                traffic_mode=1
+                threshold_bytes=$(quota_threshold_to_bytes "$quota_threshold_kb" "$traffic_interval")
+                if [ "$traffic_bytes" -ge "$threshold_bytes" ]; then
+                    is_online=1
+                else
+                    is_online=0
+                fi
+            fi
+        fi
+        if [ "$traffic_mode" = "0" ]; then
+            if quota_is_online "$target"; then
+                is_online=1
+            else
+                is_online=0
+            fi
         else
-            is_online=0
+            quota_update_traffic_stats "$uid" "$traffic_bytes" "$traffic_interval" "$quota_threshold_kb"
         fi
         
         # Compute quota_exhausted
@@ -251,14 +307,22 @@ while :; do
         
         # Timing logic
         if [ "$should_count" = "1" ]; then
-            quota_update_usage "$uid" "$now"
+            if [ "$traffic_mode" = "1" ]; then
+                quota_update_usage "$uid" "$now" 1
+            else
+                quota_update_usage "$uid" "$now"
+            fi
             # Check whether quota was just exhausted and needs immediate blocking
             if quota_is_exhausted "$uid" "$quota_minutes"; then
                 update_device_status $id "add"
                 quota_persist
             fi
         else
-            quota_mark_offline "$uid"
+            if [ "$traffic_mode" = "1" ]; then
+                quota_mark_offline "$uid" "$now"
+            else
+                quota_mark_offline "$uid"
+            fi
         fi
     done
     
@@ -276,6 +340,10 @@ while :; do
     # Release the lock
     quota_unlock
     
+    # Rebuild counters so the next interval starts from zero
+    rebuild_traffic_accounting
+    traffic_started_at=$(date +%s)
+
     # Deduplicate the state file
     cat $IDLIST | sort | uniq > $TMPID
     mv $TMPID $IDLIST

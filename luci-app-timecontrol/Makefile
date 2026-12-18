@@ -18,8 +18,8 @@ LUCI_DESCRIPTION:=LuCI support for Easy timecontrol for nftables(Internet time c
 LUCI_DEPENDS:=+bc +nftables +bash +conntrack +flock
 LUCI_PKGARCH:=all
 
-PKG_VERSION:=4.0.3
-PKG_RELEASE:=20261217
+PKG_VERSION:=4.0.4
+PKG_RELEASE:=20261218
 PKG_MAINTAINER:=grayson-dev <grayson.dash.dev@gmail.com>
 
 define Build/Compile

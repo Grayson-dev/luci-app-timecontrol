@@ -21,6 +21,11 @@ OpenWrt internet time control plugin - a tool for managing device internet acces
 - Automatically block when the quota is exhausted
 - Automatically reset at midnight every day
 
+#### Traffic Thresholds & Live Usage (v4.0.4+)
+- Configurable per-device internet traffic threshold (KB/min, default 32)
+- Quota is consumed only for unblocked traffic above the threshold
+- Real-time `Last usage (KB/min)` display with red/green threshold highlighting
+
 #### Mobile Optimization (v4.0.3+)
 - Compact two-row card layout
 - Edit all fields in a modal dialog
@@ -72,6 +77,7 @@ make package/luci-app-timecontrol/compile V=s
 
 | Version | Changes |
 |---------|---------|
+| v4.0.4  | Added traffic thresholds and live last-minute usage display
 | v4.0.3  | Mobile card layout optimization + modal editing
 | v4.0.2  | Fixed multiple frontend display and configuration saving issues
 | v4.0.1  | Blocking statistics now read actual backend state

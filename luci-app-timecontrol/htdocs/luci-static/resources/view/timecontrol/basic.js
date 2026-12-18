@@ -10,6 +10,8 @@
 
 // Module-level variable to store current blocked rule indices
 var currentBlockedRules = [];
+// Latest quota status data (used to initialize the edit modal)
+var lastQuotaData = null;
 
 function checkTimeControlProcess() {
     return fs.exec('/bin/ps', ['w']).then(function(res) {
@@ -261,6 +263,7 @@ function saveEditModal(sectionId, isNew) {
     var enableInput = modal.querySelector('input[name="tc-edit-enable"]');
     var quotaEnabledInput = modal.querySelector('input[name="tc-edit-quota-enabled"]');
     var quotaMinutesInput = modal.querySelector('input[name="tc-edit-quota-minutes"]');
+    var quotaThresholdInput = modal.querySelector('input[name="tc-edit-quota-threshold"]');
 
     var comment = commentInput ? commentInput.value.trim() : '';
     var mac = macInput ? macInput.value.trim() : '';
@@ -269,6 +272,7 @@ function saveEditModal(sectionId, isNew) {
     var enable = enableInput ? (enableInput.checked ? '1' : '0') : '1';
     var quotaEnabled = quotaEnabledInput ? (quotaEnabledInput.checked ? '1' : '0') : '0';
     var quotaMinutes = quotaMinutesInput ? quotaMinutesInput.value : '120';
+    var quotaThreshold = quotaThresholdInput ? quotaThresholdInput.value.trim() : '32';
 
     // Get week values
     var weekCheckboxes = modal.querySelectorAll('.tc-edit-week-group input[type="checkbox"]:checked');
@@ -323,6 +327,10 @@ function saveEditModal(sectionId, isNew) {
         if (isNaN(mins) || mins < 1 || mins > 1440) {
             showError(quotaMinutesInput, _('Quota must be between 1-1440 minutes'));
         }
+        var thresholdKb = parseInt(quotaThreshold, 10);
+        if (isNaN(thresholdKb) || thresholdKb < 1) {
+            showError(quotaThresholdInput, _('Threshold must be greater than 0'));
+        }
     }
 
     if (hasError) {
@@ -363,6 +371,7 @@ function saveEditModal(sectionId, isNew) {
     syncField('week', weekValue);
     syncField('quota_enabled', quotaEnabled);
     syncField('quota_minutes', quotaMinutes);
+    syncField('quota_threshold_kb', quotaThreshold);
 
     // Ensure uid exists for quota
     var existingUid = uci.get('timecontrol', sectionId, 'uid');
@@ -401,6 +410,8 @@ function openEditModal(sectionId) {
     var weekValue = '1,2,3,4,5,6,7';
     var quotaEnabled = '0';
     var quotaMinutes = '120';
+    var quotaThreshold = '32';
+    var existingUid = isNew ? '' : (uci.get('timecontrol', sectionId, 'uid') || '');
 
     // For existing rules, get current values
     if (!isNew) {
@@ -412,6 +423,7 @@ function openEditModal(sectionId) {
         weekValue = uci.get('timecontrol', sectionId, 'week') || '0';
         quotaEnabled = uci.get('timecontrol', sectionId, 'quota_enabled') || '0';
         quotaMinutes = uci.get('timecontrol', sectionId, 'quota_minutes') || '120';
+        quotaThreshold = uci.get('timecontrol', sectionId, 'quota_threshold_kb') || '32';
         // Expand week value
         if (weekValue === '0') weekValue = '1,2,3,4,5,6,7';
     }
@@ -561,13 +573,56 @@ function openEditModal(sectionId) {
         'style': 'margin-left: 4px; color: #666;' + (quotaEnabled === '1' ? '' : ' display: none;'),
         'class': 'tc-quota-unit'
     }, _('min'));
+    var quotaThresholdInput = E('input', {
+        'type': 'number',
+        'name': 'tc-edit-quota-threshold',
+        'value': quotaThreshold,
+        'min': '1',
+        'max': '65536',
+        'placeholder': '32',
+        'style': 'width: 80px; min-height: 36px;'
+    });
+    var quotaThresholdUnit = E('span', {
+        'style': 'margin-left: 4px; color: #666;',
+        'class': 'tc-quota-unit'
+    }, _('KB/min'));
+    var quotaThresholdRow = E('div', {
+        'class': 'tc-edit-toggle',
+        'style': 'margin-top: 8px;' + (quotaEnabled === '1' ? '' : ' display: none;')
+    }, [
+        E('label', { 'style': 'margin-bottom: 0;' }, _('Threshold')),
+        quotaThresholdInput,
+        quotaThresholdUnit
+    ]);
+    var lastUsageValue = '--';
+    var lastUsageColor = '';
+    if (existingUid && lastQuotaData && lastQuotaData.devices && lastQuotaData.devices[existingUid]) {
+        var usageData = lastQuotaData.devices[existingUid];
+        lastUsageValue = String(usageData.last_usage_kb != null ? usageData.last_usage_kb : 0);
+        lastUsageColor = (usageData.last_usage_over === true || usageData.last_usage_over === 1 || usageData.last_usage_over === '1') ? 'red' : 'green';
+    }
+    var quotaUsageValue = E('span', {
+        'class': 'quota-last-usage',
+        'data-uid': existingUid,
+        'style': lastUsageColor ? 'color: ' + lastUsageColor + ';' : ''
+    }, lastUsageValue);
+    var quotaUsageRow = E('div', {
+        'class': 'tc-edit-toggle',
+        'style': 'margin-top: 8px;' + (quotaEnabled === '1' ? '' : ' display: none;')
+    }, [
+        E('label', { 'style': 'margin-bottom: 0;' }, _('Last usage')),
+        quotaUsageValue,
+        E('span', { 'style': 'margin-left: 4px; color: #666;' }, _('KB/min'))
+    ]);
     var quotaField = E('div', { 'class': 'tc-edit-field' }, [
         E('div', { 'class': 'tc-edit-toggle' }, [
             quotaCheckbox,
             E('label', {}, _('Enable Daily Quota')),
             quotaMinutesInput,
             quotaUnit
-        ])
+        ]),
+        quotaThresholdRow,
+        quotaUsageRow
     ]);
     body.appendChild(quotaField);
 
@@ -660,6 +715,8 @@ function openEditModal(sectionId) {
         var show = this.checked;
         quotaMinutesInput.style.display = show ? '' : 'none';
         quotaUnit.style.display = show ? '' : 'none';
+        quotaThresholdRow.style.display = show ? '' : 'none';
+        quotaUsageRow.style.display = show ? '' : 'none';
     });
 
     // Clear error on input change
@@ -865,6 +922,7 @@ function fetchQuotaStatus() {
 // Apply quota status to DOM
 function applyQuotaStatus(data) {
     if (!data) return;
+    lastQuotaData = data;
 
     // Update next reset time
     var nextResetEl = document.getElementById('next_reset_time');
@@ -890,6 +948,18 @@ function applyQuotaStatus(data) {
 
             el.textContent = text;
             el.style.color = color;
+        }
+    });
+
+    // Update last minute traffic usage (KB/min)
+    Array.prototype.forEach.call(document.querySelectorAll('.quota-last-usage'), function(el) {
+        var uid = el.dataset.uid;
+        if (uid && devices[uid]) {
+            var d = devices[uid];
+            var usage = (d.last_usage_kb != null) ? d.last_usage_kb : 0;
+            var isOver = (d.last_usage_over === true || d.last_usage_over === 1 || d.last_usage_over === '1');
+            el.textContent = String(usage);
+            el.style.color = isOver ? 'red' : 'green';
         }
     });
 }
@@ -946,7 +1016,7 @@ return view.extend({
         var initialQuotaData = data[2];  // Preloaded quota data
 
         // Inject column width styles
-        // Column order: 1-Comment, 2-Enabled, 3-IP/MAC, 4-Start, 5-Stop, 6-Week, 7-Enable Quota, 8-Quota, 9-Remaining, 10-Actions
+        // Column order: 1-Comment, 2-Enabled, 3-IP/MAC, 4-Start, 5-Stop, 6-Week, 7-Enable Quota, 8-Quota, 9-Threshold, 10-Last usage, 11-Remaining, 12-Actions
         var styleId = 'timecontrol-table-style';
         if (!document.getElementById(styleId)) {
             var style = document.createElement('style');
@@ -989,10 +1059,16 @@ return view.extend({
                 tableSel + ' tr td:nth-child(8) { width: 70px; text-align: center; }',
 
                 '#cbi-timecontrol-device tr.cbi-section-table-titles th:nth-child(9), ' +
-                tableSel + ' tr td:nth-child(9) { width: 80px; }',
+                tableSel + ' tr td:nth-child(9) { width: 100px; text-align: center; }',
 
                 '#cbi-timecontrol-device tr.cbi-section-table-titles th:nth-child(10), ' +
-                tableSel + ' tr td:nth-child(10) { width: 100px; }',
+                tableSel + ' tr td:nth-child(10) { width: 110px; text-align: center; }',
+
+                '#cbi-timecontrol-device tr.cbi-section-table-titles th:nth-child(11), ' +
+                tableSel + ' tr td:nth-child(11) { width: 80px; }',
+
+                '#cbi-timecontrol-device tr.cbi-section-table-titles th:nth-child(12), ' +
+                tableSel + ' tr td:nth-child(12) { width: 100px; }',
 
                 // Week Popover styles
                 '.week-summary-btn { display: inline-block; min-width: 44px; min-height: 32px; padding: 4px 8px; cursor: pointer; border: 1px solid #ccc; border-radius: 4px; background: #f8f8f8; text-align: center; white-space: nowrap; }',
@@ -1195,7 +1271,7 @@ return view.extend({
         s.addremove = true;
         s.anonymous = true;
         s.sortable = false;
-        s.description = _('Block time periods take priority; quota is only consumed when online and not blocked.');
+        s.description = _('Block time periods take priority. Quota is consumed only when the device is not blocked and its internet traffic exceeds the configured threshold (KB/min).');
 
         o = s.option(form.Value, 'comment', _('Comment'));
         o.optional = true;
@@ -1711,6 +1787,66 @@ return view.extend({
                 }
             }
             return true;
+        };
+
+        // Traffic threshold for quota consumption (KB/min)
+        o = s.option(form.Value, 'quota_threshold_kb', _('Threshold (KB/min)'));
+        o.width = '100px';
+        o.datatype = 'uinteger';
+        o.placeholder = '32';
+        o.default = '32';
+        o.cfgvalue = function(section_id) {
+            var v = uci.get('timecontrol', section_id, 'quota_threshold_kb');
+            return v || '32';
+        };
+        o.renderWidget = function(section_id, option_index, cfgvalue) {
+            if (!isQuotaEligible(section_id)) {
+                return E('em', { 'style': 'color:#999' }, _('N/A'));
+            }
+
+            var widget = form.Value.prototype.renderWidget.call(this, section_id, option_index, cfgvalue);
+            var naEl = E('em', { 'style': 'color:#999' }, _('N/A'));
+            var widgetWrapper = E('span', {}, [widget]);
+            var container = E('div', {}, [widgetWrapper, naEl]);
+
+            var self = this;
+
+            function updateVisibility() {
+                var quotaEnabledOpt = self.map.lookupOption('quota_enabled', section_id);
+                var v = null;
+                if (quotaEnabledOpt && quotaEnabledOpt[0]) {
+                    v = quotaEnabledOpt[0].formvalue(section_id);
+                }
+                var enabled = (v === '1' || v === true);
+                widgetWrapper.style.display = enabled ? '' : 'none';
+                naEl.style.display = enabled ? 'none' : '';
+            }
+
+            document.addEventListener('widget-change', updateVisibility);
+            window.requestAnimationFrame(updateVisibility);
+
+            return container;
+        };
+        o.validate = function(section_id, value) {
+            var quotaEnabled = uci.get('timecontrol', section_id, 'quota_enabled');
+            if (quotaEnabled === '1') {
+                if (!value || parseInt(value, 10) <= 0) {
+                    return _('Threshold must be greater than 0');
+                }
+            }
+            return true;
+        };
+
+        // Last minute traffic usage (read-only, KB/min)
+        o = s.option(form.DummyValue, '_last_usage', _('Last usage (KB/min)'));
+        o.width = '110px';
+        o.rawhtml = true;
+        o.cfgvalue = function(section_id) {
+            if (!isQuotaEligible(section_id)) {
+                return '<em style="color: #999;">N/A</em>';
+            }
+            var uid = uci.get('timecontrol', section_id, 'uid');
+            return '<span class="quota-last-usage" data-uid="' + (uid || '') + '">--</span>';
         };
 
         // Remaining time today (read-only, displayed in minutes)
