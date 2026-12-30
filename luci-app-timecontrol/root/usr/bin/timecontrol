@@ -33,6 +33,19 @@ config_t_set() {
 IDLIST="/var/$NAME.idlist"
 TMPID="/var/$NAME.tmpid"
 LOG_FILE="/var/log/$NAME.log"
+LOG_LOCK="/var/lock/$NAME.log.lock"
+
+# Log configuration (global timecontrol section)
+LOG_ENABLED=$(config_t_get $NAME log_enabled 0 1)
+LOG_MAX_SIZE=$(config_t_get $NAME log_max_size 0 64)
+case "$LOG_MAX_SIZE" in
+    ''|*[!0-9]*) LOG_MAX_SIZE=64 ;;
+esac
+LOG_MAX_SIZE=$((10#$LOG_MAX_SIZE))
+[ "$LOG_MAX_SIZE" -lt 1 ] && LOG_MAX_SIZE=1
+[ "$LOG_MAX_SIZE" -gt 10240 ] && LOG_MAX_SIZE=10240
+LOG_MAX_BYTES=$((LOG_MAX_SIZE * 1024))
+
 list_type=$(config_t_get $NAME list_type 0 )
 
 # Get control intensity configuration
@@ -48,18 +61,49 @@ is_input_chain() {
     [ "$CHAIN" = "input" ]
 }
 
+_log_trim_nolock() {
+    [ -f "$LOG_FILE" ] || return 0
+    local size
+    size=$(wc -c < "$LOG_FILE" 2>/dev/null) || return 0
+    size=$((size + 0))
+    [ "$size" -le "$LOG_MAX_BYTES" ] && return 0
+
+    local tmp="${LOG_FILE}.tmp.$$"
+    if tail -c "$LOG_MAX_BYTES" "$LOG_FILE" > "$tmp" 2>/dev/null; then
+        mv -f "$tmp" "$LOG_FILE"
+    else
+        rm -f "$tmp"
+    fi
+}
+
+log_append() {
+    [ "$LOG_ENABLED" = "1" ] || return 0
+    local lock_dir="${LOG_LOCK%/*}"
+    [ -d "$lock_dir" ] || mkdir -p "$lock_dir" 2>/dev/null
+    if command -v flock >/dev/null 2>&1; then
+        (
+            flock -x 9 || exit 0
+            cat >> "$LOG_FILE"
+            _log_trim_nolock
+        ) 9>"$LOG_LOCK"
+    else
+        cat >> "$LOG_FILE"
+        _log_trim_nolock
+    fi
+}
+
 dbg() {
     if [ "$DEBUG" -eq 1 ] ;then
     local d="$(date '+%Y-%m-%d %H:%M:%S')"
-        echo "[$d] DEBUG: $@ " >>$LOG_FILE
         echo "DEBUG: $@"  # Output directly to terminal for debugging
+        printf '[%s] DEBUG: %s\n' "$d" "$*" | log_append
     fi
 }
 
 info() {
     local d="$(date '+%Y-%m-%d %H:%M:%S')"
-    echo "[$d] INFO: $@" >>$LOG_FILE
     echo "INFO: $@"
+    printf '[%s] INFO: %s\n' "$d" "$*" | log_append
 }
 
 normalize_target() {
@@ -782,7 +826,9 @@ case "$crrun" in
         ;;
     "start")
         stop_timecontrol
-        echo -e "\n====== Starting time control ======" > /var/log/timecontrol.log
+        if [ "$LOG_ENABLED" = "1" ]; then
+            printf '\n====== Starting time control ======\n' > "$LOG_FILE"
+        fi
 	touch  $IDLIST
         idlist=$(uci show $NAME | grep "enable='1'" | grep "device" | grep -oE '\[.*?\]' | grep -o '[0-9]' | sed -e 's/^/!/g' -e 's/$/!/g' > "$IDLIST"; cat "$IDLIST" | sed -e 's/!//g')
         init_timecontrol
@@ -799,8 +845,10 @@ case "$crrun" in
             fi
         done
         info "Time control startup complete, controlling $(wc -l < $IDLIST) devices"
-        show_status >> /var/log/timecontrol.log
-        echo -e "============ END ===========" >> /var/log/timecontrol.log
+        if [ "$LOG_ENABLED" = "1" ]; then
+            show_status | log_append
+            printf '============ END ===========\n' | log_append
+        fi
         ;;
     "add")
         [ "$FORCE" = "1" ] && info "Adding device control (force mode)" || info "Adding device control"

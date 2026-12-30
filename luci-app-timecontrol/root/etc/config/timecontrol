@@ -5,6 +5,8 @@ config timecontrol
 	option list_type 'blacklist'
 	option chain 'input'
 	option quota_reset_hour '0'
+	option log_enabled '1'
+	option log_max_size '64'
 
 config device
 	option timestart '00:00'

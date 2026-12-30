@@ -29,7 +29,10 @@ define Package/$(PKG_NAME)/postinst
 #!/bin/sh
 rm -f /tmp/luci-*
 # Ensure newly added scripts are executable
+chmod +x /usr/bin/timecontrol 2>/dev/null
+chmod +x /usr/bin/timecontrolctrl 2>/dev/null
 chmod +x /usr/bin/timecontrol-quota 2>/dev/null
+chmod +x /usr/libexec/timecontrol-call 2>/dev/null
 chmod +x /usr/libexec/timecontrol-status 2>/dev/null
 chmod +x /usr/share/timecontrol/quota.sh 2>/dev/null
 endef
